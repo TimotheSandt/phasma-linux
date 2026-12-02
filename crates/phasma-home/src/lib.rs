@@ -39,6 +39,8 @@ pub type FetchFn = Arc<dyn Fn(&str) -> Result<WidgetValues, String> + Send + Syn
 
 /// Lance une app par son identifiant.
 pub type LaunchFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+/// Enregistre les pages modifiées à la souris.
+pub type SaveFn = Arc<dyn Fn(&Home) -> Result<(), String> + Send + Sync>;
 /// Relit les pages : `Some` si le fichier a changé depuis la dernière lecture.
 pub type ReloadFn = Arc<dyn Fn() -> Option<Home> + Send + Sync>;
 
@@ -49,6 +51,7 @@ pub struct Flags {
     pub tiles: HashMap<String, Tile>,
     pub launch: LaunchFn,
     pub reload: ReloadFn,
+    pub save: SaveFn,
     /// Socket du fond parallax (`phasma_core::pointer::socket_path`).
     pub pointer_socket: Option<PathBuf>,
     /// Widgets installés, par identifiant.

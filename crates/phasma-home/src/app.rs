@@ -25,7 +25,7 @@ use phasma_core::pages::Home;
 use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
-use crate::{FetchFn, Flags, LaunchFn, ReloadFn, Tile, WidgetCard, WidgetValues};
+use crate::{FetchFn, Flags, LaunchFn, ReloadFn, SaveFn, Tile, WidgetCard, WidgetValues};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -43,6 +43,17 @@ pub fn run(flags: Flags) -> Result<(), String> {
     cosmic::app::run::<HomeApp>(settings, flags).map_err(|e| e.to_string())
 }
 
+/// Ce que montre un écran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Les apps et widgets de la page.
+    Normal,
+    /// Même page, avec les boutons pour retirer ou déplacer les apps, ajouter ou retirer des pages.
+    Edit,
+    /// Toutes les apps installées : un clic ajoute l'app à la page courante.
+    Drawer,
+}
+
 struct Surface {
     output: WlOutput,
     /// Nom de l'écran (`eDP-1`), pour le fond.
@@ -50,6 +61,7 @@ struct Surface {
     page: usize,
     size: Size,
     pager: WheelPager,
+    mode: Mode,
 }
 
 /// État d'un widget à l'écran.
@@ -71,6 +83,7 @@ struct HomeApp {
     tiles: HashMap<String, Tile>,
     launch: LaunchFn,
     reload: ReloadFn,
+    save: SaveFn,
     socket: Option<(UnixDatagram, PathBuf)>,
     surfaces: HashMap<SurfaceId, Surface>,
     start: Instant,
@@ -88,6 +101,13 @@ enum Message {
     Resized(SurfaceId, Size),
     Tick,
     WidgetData(String, Result<WidgetValues, String>),
+    SetMode(SurfaceId, Mode),
+    AddApp(SurfaceId, String),
+    RemoveApp(SurfaceId, String),
+    /// Déplace l'app vers la page suivante (`true`) ou précédente.
+    MoveApp(SurfaceId, String, bool),
+    AddPage(SurfaceId),
+    RemovePage(SurfaceId),
 }
 
 impl HomeApp {
@@ -100,6 +120,11 @@ impl HomeApp {
 
     fn installed(&self) -> HashSet<&str> {
         self.tiles.keys().map(String::as_str).collect()
+    }
+
+    /// Après une modification des pages : enregistre, ou affiche pourquoi c'est refusé.
+    fn saved(&mut self, change: Result<(), String>) {
+        self.error = change.and_then(|()| (self.save)(&self.home)).err();
     }
 
     /// Lance l'appel des widgets posés sur une page et arrivés à échéance (hors de l'interface).
@@ -178,7 +203,14 @@ impl HomeApp {
         )
     }
 
-    fn tile(&self, id: &str) -> Element<'_, Message> {
+    /// Icône d'app. `on_press` : ce que fait un clic (aucun en mode édition : ce sont les
+    /// petits boutons dessous qui agissent).
+    fn tile(
+        &self,
+        id: &str,
+        on_press: Option<Message>,
+        edit: Option<SurfaceId>,
+    ) -> Element<'_, Message> {
         let t = &self.tiles[id];
         let picture = match t.icon.as_deref() {
             Some(p) if p.starts_with('/') => icon(icon::from_path(PathBuf::from(p))).size(ICON),
@@ -203,16 +235,91 @@ impl HomeApp {
             },
             ..Default::default()
         }));
+        let mut parts: Vec<Element<'_, Message>> = vec![picture.into(), label.into()];
+        if let Some(sid) = edit {
+            let small = |mark: &'static str, msg: Message| -> Element<'_, Message> {
+                button::custom(text(mark).size(14))
+                    .class(cosmic::theme::Button::Standard)
+                    .padding([2, 8])
+                    .on_press(msg)
+                    .into()
+            };
+            parts.push(
+                widget::row::with_children(vec![
+                    small("‹", Message::MoveApp(sid, id.to_string(), false)),
+                    small("✕", Message::RemoveApp(sid, id.to_string())),
+                    small("›", Message::MoveApp(sid, id.to_string(), true)),
+                ])
+                .spacing(4)
+                .into(),
+            );
+        }
         button::custom(
-            widget::column::with_children(vec![picture.into(), label.into()])
+            widget::column::with_children(parts)
                 .spacing(6)
                 .align_x(Alignment::Center)
                 .width(Length::Fixed(TILE)),
         )
         .class(cosmic::theme::Button::Icon)
         .padding(6)
-        .on_press(Message::Launch(id.to_string()))
+        .on_press_maybe(on_press)
         .into()
+    }
+
+    /// Grille d'icônes sur `width` pixels.
+    fn grid<'a>(&'a self, tiles: Vec<Element<'a, Message>>, width: f32) -> Element<'a, Message> {
+        let cols = model::columns((width - 2.0 * SPACING).max(TILE), TILE, SPACING);
+        let mut rows: Vec<Element<'a, Message>> = Vec::new();
+        let mut tiles = tiles.into_iter().peekable();
+        while tiles.peek().is_some() {
+            let row: Vec<Element<'a, Message>> = tiles.by_ref().take(cols).collect();
+            rows.push(widget::row::with_children(row).spacing(SPACING).into());
+        }
+        widget::column::with_children(rows).spacing(SPACING).into()
+    }
+
+    /// Toutes les apps : un clic ajoute l'app à la page courante (déjà présente : grisée).
+    fn drawer(&self, id: SurfaceId, s: &Surface) -> Element<'_, Message> {
+        let mut all: Vec<&Tile> = self.tiles.values().collect();
+        all.sort_by_key(|t| (t.name.to_lowercase(), t.id.clone()));
+        let on_page: HashSet<&str> = self
+            .home
+            .pages
+            .get(s.page)
+            .map(|p| p.apps.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        let tiles = all
+            .into_iter()
+            .map(|t| {
+                let press =
+                    (!on_page.contains(t.id.as_str())).then(|| Message::AddApp(id, t.id.clone()));
+                self.tile(&t.id, press, None)
+            })
+            .collect();
+        let header = widget::row::with_children(vec![
+            text(format!("Ajouter à la page {}", s.page + 1))
+                .size(20)
+                .width(Length::Fill)
+                .into(),
+            button::suggested("Terminé")
+                .on_press(Message::SetMode(id, Mode::Normal))
+                .into(),
+        ])
+        .align_y(Alignment::Center);
+        let list = widget::scrollable(
+            container(self.grid(tiles, s.size.width - 2.0 * SPACING)).width(Length::Fill),
+        )
+        .height(Length::Fill);
+        container(widget::column::with_children(vec![header.into(), list.into()]).spacing(SPACING))
+            .padding([TOP, SPACING, 96.0, SPACING])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .class(cosmic::theme::Container::custom(|_| container::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
+                text_color: Some(Color::WHITE),
+                ..Default::default()
+            }))
+            .into()
     }
 }
 
@@ -230,6 +337,7 @@ impl HomeApp {
                         page: self.home.home,
                         size: Size::ZERO,
                         pager: WheelPager::default(),
+                        mode: Mode::Normal,
                     },
                 );
                 cosmic::task::message(cosmic::Action::Surface(
@@ -311,6 +419,7 @@ impl cosmic::Application for HomeApp {
             tiles: flags.tiles,
             launch: flags.launch,
             reload: flags.reload,
+            save: flags.save,
             socket,
             surfaces: HashMap::new(),
             start: Instant::now(),
@@ -356,7 +465,70 @@ impl cosmic::Application for HomeApp {
             Message::Output(out) => return self.output_event(out.0, out.1),
 
             Message::Launch(id) => {
-                self.error = (self.launch)(&id).err();
+                self.error = (self.launch)(&id)
+                    .err()
+                    .map(|e| format!("Lancement impossible : {e}"));
+            }
+            Message::SetMode(id, mode) => {
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.mode = mode;
+                }
+            }
+            Message::AddApp(id, app) => {
+                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                    let r = self.home.add_app(page, &app, None);
+                    self.saved(r.map_err(|e| e.to_string()));
+                }
+            }
+            Message::RemoveApp(id, app) => {
+                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                    let r = self.home.remove_app(page, &app);
+                    self.saved(r.map_err(|e| e.to_string()));
+                }
+            }
+            Message::MoveApp(id, app, forward) => {
+                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                    let to = self.home.neighbour(page, forward);
+                    if to != page {
+                        let r = self.home.move_app(page, &app, to, None);
+                        self.saved(r.map_err(|e| e.to_string()));
+                    }
+                }
+            }
+            Message::AddPage(id) => {
+                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                    match self.home.add_page(Some(page)) {
+                        Ok(new) => {
+                            // Les autres écrans gardent la même page (les index ont glissé).
+                            for (sid, s) in &mut self.surfaces {
+                                if *sid == id {
+                                    s.page = new;
+                                } else if s.page >= new {
+                                    s.page += 1;
+                                }
+                            }
+                            self.saved(Ok(()));
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
+            }
+            Message::RemovePage(id) => {
+                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                    match self.home.remove_page(page) {
+                        Ok(()) => {
+                            let last = self.home.pages.len().saturating_sub(1);
+                            for s in self.surfaces.values_mut() {
+                                if s.page > page {
+                                    s.page -= 1;
+                                }
+                                s.page = s.page.min(last);
+                            }
+                            self.saved(Ok(()));
+                        }
+                        Err(e) => self.error = Some(e.to_string()),
+                    }
+                }
             }
             Message::GoTo(id, page) => {
                 if let Some(s) = self.surfaces.get_mut(&id)
@@ -438,6 +610,10 @@ impl cosmic::Application for HomeApp {
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
         };
+        if s.mode == Mode::Drawer {
+            return self.drawer(id, s);
+        }
+        let edit = s.mode == Mode::Edit;
         let installed = self.installed();
         let apps = self.home.visible_apps(s.page, &installed);
         let cards: Vec<Element<'_, Message>> = self
@@ -451,18 +627,22 @@ impl cosmic::Application for HomeApp {
         } else {
             WIDGET_WIDTH + SPACING
         };
-        let cols = model::columns(
-            (s.size.width - 2.0 * SPACING - widgets_width).max(TILE),
-            TILE,
-            SPACING,
-        );
-        let mut grid = widget::column::with_capacity(apps.len() / cols + 1).spacing(SPACING);
-        for chunk in apps.chunks(cols) {
-            let row =
-                widget::row::with_children(chunk.iter().map(|a| self.tile(a)).collect::<Vec<_>>())
-                    .spacing(SPACING);
-            grid = grid.push(row);
-        }
+        let tiles = apps
+            .iter()
+            .map(|a| {
+                if edit {
+                    self.tile(a, None, Some(id))
+                } else {
+                    self.tile(a, Some(Message::Launch(a.to_string())), None)
+                }
+            })
+            .collect();
+        let grid = self.grid(tiles, s.size.width - widgets_width);
+        let mut bar: Vec<Element<'_, Message>> = vec![
+            button::standard("Apps")
+                .on_press(Message::SetMode(id, Mode::Drawer))
+                .into(),
+        ];
         let dots = widget::row::with_children(
             (0..self.home.pages.len())
                 .map(|i| {
@@ -476,6 +656,33 @@ impl cosmic::Application for HomeApp {
                 .collect::<Vec<_>>(),
         )
         .spacing(4);
+        bar.push(dots.into());
+        if edit {
+            bar.push(
+                button::standard("+ Page")
+                    .on_press(Message::AddPage(id))
+                    .into(),
+            );
+            bar.push(
+                button::destructive("Retirer la page")
+                    .on_press(Message::RemovePage(id))
+                    .into(),
+            );
+            bar.push(
+                button::suggested("Terminé")
+                    .on_press(Message::SetMode(id, Mode::Normal))
+                    .into(),
+            );
+        } else {
+            bar.push(
+                button::standard("Modifier")
+                    .on_press(Message::SetMode(id, Mode::Edit))
+                    .into(),
+            );
+        }
+        let bar = widget::row::with_children(bar)
+            .spacing(12)
+            .align_y(Alignment::Center);
         let mut top = widget::row::with_capacity(2)
             .push(container(grid).width(Length::Fill))
             .spacing(SPACING);
@@ -489,13 +696,9 @@ impl cosmic::Application for HomeApp {
                     .height(Length::Fill)
                     .padding([TOP, SPACING, SPACING, SPACING]),
             )
-            .push(
-                container(dots)
-                    .center_x(Length::Fill)
-                    .padding([0, 0, 96, 0]),
-            );
+            .push(container(bar).center_x(Length::Fill).padding([0, 0, 96, 0]));
         if let Some(e) = &self.error {
-            body = body.push(container(text(format!("Lancement impossible : {e}"))).padding(8));
+            body = body.push(container(text(e.clone())).center_x(Length::Fill).padding(8));
         }
         container(body)
             .width(Length::Fill)
