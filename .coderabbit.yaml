@@ -1,8 +1,0 @@
-language: fr-FR
-reviews:
-  auto_review:
-    enabled: true
-    base_branches:
-      - "main"
-      - "dev"
-      - "milestone/.*"
