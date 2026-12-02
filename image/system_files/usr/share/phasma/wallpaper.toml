@@ -1,0 +1,6 @@
+# Réglages du fond parallax livrés avec l'image.
+# Pour changer d'image : phasma-shell wallpaper-set <image>
+# (écrit ~/.config/phasma/wallpaper.toml, qui a priorité sur ce fichier).
+# Sans « image », le fond prend la première image de /usr/share/backgrounds/cosmic.
+layers = 4
+feather = 6

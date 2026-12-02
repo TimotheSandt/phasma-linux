@@ -4,7 +4,7 @@
 |---|---|---|
 | L1 Socle | Dépôt, CI, docs, `phasma-core` (widgets JSON compatibles Android, JSONPath, conditions) | En cours |
 | L2 Image minimale | Image bootc COSMIC Atomic + identité PHASMA, build quotidien en CI, mise à jour auto + retour arrière, réglage auto / proposée / manuelle | À faire |
-| L3 Fond parallax | Surface layer-shell, couches de profondeur (MiDaS ONNX), parallax souris | En cours (lot 1 : profondeur et couches) |
+| L3 Fond parallax | Surface layer-shell, couches de profondeur (MiDaS ONNX), parallax souris | En cours (profondeur, couches et fond à l'écran faits ; lot 3 : réglages, cache, démarrage auto) |
 | L4 Lanceur, pages et widgets | Grille d'apps (fichiers `.desktop`), plusieurs pages d'accueil avec des apps différentes, widgets JSON avec appels d'API | À faire |
 | L5 Screen States | Moteur d'états, déclencheurs (API, planning, manuel), transitions | À faire |
 | L6 ISO installable | ISO via bootc-image-builder, premier démarrage, doc d'installation | À faire |

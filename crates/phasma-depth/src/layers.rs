@@ -110,8 +110,7 @@ pub fn split_layers(
         });
     }
     let bins = depth.bins(n);
-    let mut layers = Vec::with_capacity(n);
-    for i in 0..n as u8 {
+    let layer = |i: u8| {
         // Couleurs connues : tout ce qui est à la profondeur de la couche ou derrière.
         let known: Vec<bool> = bins.iter().map(|b| *b <= i).collect();
         let colors = push_pull_fill(image, &known);
@@ -130,10 +129,28 @@ pub fn split_layers(
             let [r, g, b] = colors[idx];
             *px = Rgba([to_u8(r), to_u8(g), to_u8(b), to_u8(alpha[idx] * 255.0)]);
         }
-        layers.push(out);
+        out
+    };
+    // Les couches sont indépendantes : plusieurs à la fois, mais pas plus de MAX_THREADS, car
+    // chacune demande environ 200 Mo de mémoire de travail pour une image 4K.
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |p| p.get())
+        .clamp(1, MAX_THREADS);
+    let mut layers = Vec::with_capacity(n);
+    let indices: Vec<u8> = (0..n as u8).collect();
+    for batch in indices.chunks(threads) {
+        std::thread::scope(|s| {
+            let handles: Vec<_> = batch.iter().map(|&i| s.spawn(move || layer(i))).collect();
+            for h in handles {
+                layers.push(h.join().expect("le calcul d'une couche ne panique pas"));
+            }
+        });
     }
     Ok(layers)
 }
+
+/// Nombre maximal de couches calculées en même temps.
+const MAX_THREADS: usize = 4;
 
 fn to_u8(v: f32) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
@@ -183,15 +200,16 @@ pub fn push_pull_fill(image: &RgbImage, known: &[bool]) -> Vec<[f32; 3]> {
     // Redescente : chaque niveau complète ce qui lui manque avec le niveau du dessus, lu en
     // interpolation bilinéaire (sinon les zones remplies forment des blocs visibles).
     for k in (0..levels.len() - 1).rev() {
-        let (uw, uh, upper) = levels[k + 1].clone();
-        let (lw, _, data) = &mut levels[k];
+        let (lower, upper) = levels.split_at_mut(k + 1);
+        let (uw, uh, upper) = (upper[0].0, upper[0].1, &upper[0].2);
+        let (lw, _, data) = &mut lower[k];
         let lw = *lw;
         for (idx, d) in data.iter_mut().enumerate() {
             let missing = 1.0 - d[3];
             if missing <= 0.0 {
                 continue;
             }
-            let u = bilinear(&upper, uw, uh, idx % lw, idx / lw);
+            let u = bilinear(upper, uw, uh, idx % lw, idx / lw);
             if u[3] > 0.0 {
                 for c in 0..3 {
                     d[c] += u[c] / u[3] * missing;

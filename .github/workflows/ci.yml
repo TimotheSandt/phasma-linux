@@ -37,7 +37,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/phasma/models
-          key: phasma-models-midas-v2_1-small-2d8c6cb8
+          # Le code de téléchargement fait partie de la clé : s'il change, la CI le reprouve.
+          key: phasma-models-midas-v2_1-small-2d8c6cb8-${{ hashFiles('crates/phasma-depth/src/model.rs') }}
       - name: Profondeur avec le vrai modèle MiDaS
         run: |
           # Téléchargé par notre propre code (phasma_depth::model) s'il n'est pas en cache.
@@ -46,6 +47,21 @@ jobs:
           echo "MIDAS_MODEL=$m" >> "$GITHUB_ENV"
           PHASMA_MIDAS_MODEL="$m" cargo test -p phasma-depth real_model
           cargo run -q -p phasma-shell -- depth crates/phasma-depth/tests/fixtures/scene.png --model "$m" --out "$RUNNER_TEMP/demo/couches"
+      - name: Cache de profondeur et réglages du fond
+        run: |
+          img=crates/phasma-depth/tests/fixtures/scene.png
+          # L'étape précédente a déjà rempli le cache avec le même modèle : on repart de zéro.
+          rm -rf ~/.cache/phasma/depth
+          first=$(cargo run -q -p phasma-shell -- depth "$img" --out "$RUNNER_TEMP/cache-1")
+          second=$(cargo run -q -p phasma-shell -- depth "$img" --out "$RUNNER_TEMP/cache-2")
+          echo "$first"; echo "$second"
+          grep -q "calculée avec MiDaS" <<<"$first"
+          grep -q "en cache" <<<"$second"
+          cmp "$RUNNER_TEMP/cache-1/couche-1.png" "$RUNNER_TEMP/cache-2/couche-1.png"
+          cargo run -q -p phasma-shell -- wallpaper-set "$img" --layers 3
+          cfg=$(cargo run -q -p phasma-shell -- wallpaper-config)
+          echo "$cfg"
+          grep -q "Couches : 3" <<<"$cfg"
       - name: Fond parallax sur sway sans écran (GPU logiciel, pointeur virtuel)
         run: |
           cargo build -q -p phasma-shell -p phasma-wallpaper --examples --bins

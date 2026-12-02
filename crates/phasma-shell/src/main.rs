@@ -1,6 +1,9 @@
 //! `phasma-shell` : outils en ligne de commande autour du cœur, et fond d'écran parallax
 //! (`wallpaper`). Le lanceur et les widgets arrivent au jalon L4 (voir docs/MILESTONES.md).
 
+mod cache;
+mod settings;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -19,9 +22,15 @@ const USAGE: &str = "Usage :
       Écrit profondeur.png (blanc = proche) et couche-0.png (fond) … couche-<N-1>.png.
       Sans --model ni --depth, le modèle MiDaS officiel est téléchargé une fois dans
       ~/.cache/phasma/models (empreinte SHA-256 vérifiée).
-  phasma-shell wallpaper <image> [mêmes options que depth, sans --out]
+  phasma-shell wallpaper [<image> [mêmes options que depth, sans --out]]
       Affiche l'image en fond d'écran parallax (Wayland, COSMIC ou tout compositeur
       avec wlr-layer-shell). Les couches suivent la souris quand elle est sur le bureau.
+      Sans image : celle des réglages (voir wallpaper-set), sinon un fond du système.
+      La profondeur calculée est gardée dans ~/.cache/phasma/depth (calcul une seule fois).
+  phasma-shell wallpaper-set <image> [--layers N] [--feather R]
+      Choisit l'image du fond (~/.config/phasma/wallpaper.toml) et prépare sa profondeur.
+  phasma-shell wallpaper-config
+      Affiche les réglages du fond réellement utilisés et d'où ils viennent.
   phasma-shell model
       Télécharge le modèle MiDaS s'il manque et affiche son chemin.";
 
@@ -42,6 +51,15 @@ fn main() -> ExitCode {
         }
         ["depth", rest @ ..] => match DepthArgs::parse(rest, true) {
             Ok(a) => report(depth(&a)),
+            Err(e) => {
+                eprintln!("{e}\n\n{USAGE}");
+                ExitCode::from(2)
+            }
+        },
+        ["wallpaper"] => report(wallpaper_settings().and_then(|(a, _)| wallpaper(&a))),
+        ["wallpaper-config"] => report(wallpaper_config()),
+        ["wallpaper-set", rest @ ..] => match DepthArgs::parse(rest, false) {
+            Ok(a) => report(wallpaper_set(&a)),
             Err(e) => {
                 eprintln!("{e}\n\n{USAGE}");
                 ExitCode::from(2)
@@ -184,7 +202,8 @@ fn compute_layers(
     a: &DepthArgs,
 ) -> Result<(image::RgbImage, DepthMap, Vec<image::RgbaImage>), String> {
     let at = |p: &Path, e: &dyn std::fmt::Display| format!("{} : {e}", p.display());
-    let mut source = image::open(&a.image).map_err(|e| at(&a.image, &e))?;
+    let bytes = std::fs::read(&a.image).map_err(|e| at(&a.image, &e))?;
+    let mut source = image::load_from_memory(&bytes).map_err(|e| at(&a.image, &e))?;
     if source.width().max(source.height()) > MAX_SIDE {
         source = source.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Lanczos3);
     }
@@ -192,9 +211,14 @@ fn compute_layers(
     let depth = match &a.source {
         DepthSource::DownloadedModel => {
             let model = phasma_depth::model::ensure_model().map_err(|e| e.to_string())?;
-            estimate(&model, &image)?
+            cached_estimate(&model, phasma_depth::midas::MODEL_SHA256, &bytes, &image)?
         }
-        DepthSource::Model(model) => estimate(model, &image)?,
+        DepthSource::Model(model) => {
+            let sha = std::fs::File::open(model)
+                .and_then(phasma_depth::model::sha256_hex)
+                .map_err(|e| at(model, &e))?;
+            cached_estimate(model, &sha, &bytes, &image)?
+        }
         DepthSource::Map(map) => {
             let gray = image::open(map).map_err(|e| at(map, &e))?.to_luma8();
             let gray = image::imageops::resize(
@@ -243,6 +267,120 @@ fn wallpaper(a: &DepthArgs) -> Result<(), String> {
         image.height()
     );
     phasma_wallpaper::run(layers, ParallaxConfig::default()).map_err(|e| e.to_string())
+}
+
+/// Profondeur depuis le cache si possible, sinon calculée avec MiDaS puis mise en cache.
+/// Le cache n'est qu'une accélération : s'il est inutilisable, on calcule quand même.
+fn cached_estimate(
+    model: &Path,
+    model_sha256: &str,
+    image_bytes: &[u8],
+    image: &image::RgbImage,
+) -> Result<DepthMap, String> {
+    let env = |k| std::env::var(k).ok();
+    let dir = cache::cache_dir(env("XDG_CACHE_HOME").as_deref(), env("HOME").as_deref());
+    let key = cache::key(image_bytes, model_sha256, MAX_SIDE);
+    if let Some(depth) = dir
+        .as_deref()
+        .and_then(|d| cache::load(d, &key, image.dimensions()))
+    {
+        println!("Profondeur : en cache");
+        return Ok(depth);
+    }
+    let depth = cache::quantize(estimate(model, image)?);
+    println!("Profondeur : calculée avec MiDaS");
+    if let Some(dir) = dir
+        && let Err(e) = cache::store(&dir, &key, &depth)
+    {
+        eprintln!("Attention : cache de profondeur non écrit ({e})");
+    }
+    Ok(depth)
+}
+
+/// Fichiers de réglages, du plus prioritaire au moins prioritaire.
+fn settings_files() -> Vec<PathBuf> {
+    let env = |k| std::env::var(k).ok();
+    settings::user_file(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref())
+        .into_iter()
+        .chain([PathBuf::from(settings::VENDOR_FILE)])
+        .collect()
+}
+
+/// Options du fond d'après les réglages, et le fichier d'où elles viennent.
+fn wallpaper_settings() -> Result<(DepthArgs, Option<PathBuf>), String> {
+    let loaded = settings::load(&settings_files());
+    for w in &loaded.warnings {
+        eprintln!("Attention : {w}");
+    }
+    let s = loaded.settings;
+    let image = match s.image {
+        Some(image) => image,
+        None => {
+            let dirs = settings::SYSTEM_BACKGROUNDS.map(Path::new);
+            settings::first_image(&dirs).ok_or(
+                "aucune image de fond : choisis-en une avec phasma-shell wallpaper-set <image>",
+            )?
+        }
+    };
+    let args = DepthArgs {
+        image,
+        source: DepthSource::DownloadedModel,
+        layers: s.layers,
+        feather: s.feather,
+        out: None,
+    };
+    Ok((args, loaded.source))
+}
+
+fn wallpaper_config() -> Result<(), String> {
+    let (a, source) = wallpaper_settings()?;
+    match source {
+        Some(f) => println!("Réglages : {}", f.display()),
+        None => println!("Réglages : valeurs par défaut (aucun fichier)"),
+    }
+    println!("Image : {}", a.image.display());
+    println!("Couches : {}, fondu : {} px", a.layers, a.feather);
+    if !a.image.is_file() {
+        return Err(format!("{} : image introuvable", a.image.display()));
+    }
+    Ok(())
+}
+
+fn wallpaper_set(a: &DepthArgs) -> Result<(), String> {
+    if a.source != DepthSource::DownloadedModel {
+        return Err("wallpaper-set n'accepte ni --model ni --depth".into());
+    }
+    let at = |p: &Path, e: &dyn std::fmt::Display| format!("{} : {e}", p.display());
+    let image = std::fs::canonicalize(&a.image).map_err(|e| at(&a.image, &e))?;
+    let new = settings::WallpaperSettings {
+        image: Some(image.clone()),
+        layers: a.layers,
+        feather: a.feather,
+    };
+    // Valide comme le ferait la lecture, avant d'écrire.
+    settings::WallpaperSettings::from_toml(&new.to_toml())?;
+    // Prépare la profondeur maintenant : le prochain démarrage du fond sera immédiat.
+    let args = DepthArgs {
+        image,
+        source: DepthSource::DownloadedModel,
+        layers: a.layers,
+        feather: a.feather,
+        out: None,
+    };
+    compute_layers(&args)?;
+    let file = settings_files()
+        .into_iter()
+        .next()
+        .filter(|f| f.as_os_str() != settings::VENDOR_FILE)
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| at(dir, &e))?;
+    }
+    std::fs::write(&file, new.to_toml()).map_err(|e| at(&file, &e))?;
+    println!("OK fond choisi : {}", args.image.display());
+    println!("  réglages : {}", file.display());
+    println!("Il s'affichera à la prochaine ouverture de session (ou : phasma-shell wallpaper).");
+    Ok(())
 }
 
 fn estimate(model: &Path, image: &image::RgbImage) -> Result<DepthMap, String> {

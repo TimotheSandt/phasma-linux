@@ -11,6 +11,7 @@
 | LNX-12 | Réglage des mises à jour : automatiques / proposées (notification, l'utilisateur accepte) / manuelles | L2 | Partiel (logique testée, pas vérifiée sur un vrai système) |
 | LNX-20 | Fond parallax layer-shell | L3 | Partiel (vérifié sous sway sans écran avec pointeur virtuel, en CI ; pas encore vu sur un vrai bureau COSMIC) |
 | LNX-21 | Découpe en couches MiDaS (ONNX) | L3 | Fait (profondeur et couches vérifiées avec le vrai modèle, modèle téléchargé et vérifié au premier lancement) |
+| LNX-22 | Fond au quotidien : choix de l'image, cache de la profondeur, démarrage à l'ouverture de session | L3 | Partiel (réglages et cache vérifiés en CI ; démarrage automatique écrit, jamais vu sur un vrai bureau COSMIC) |
 | LNX-30 | Lanceur d'apps | L4 | Absent |
 | LNX-31 | Widgets affichés + appels d'API | L4 | Absent |
 | LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Absent |

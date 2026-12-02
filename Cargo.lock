@@ -1305,6 +1305,8 @@ dependencies = [
  "phasma-core",
  "phasma-depth",
  "phasma-wallpaper",
+ "serde",
+ "toml",
 ]
 
 [[package]]
