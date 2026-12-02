@@ -6,7 +6,7 @@
 | L2 Image minimale | Image bootc COSMIC Atomic + identité PHASMA, build quotidien en CI, mise à jour auto + retour arrière, réglage auto / proposée / manuelle | Publié (v0.2.0, 2026-12-02 ; image publique sur GHCR ; démarrage et mises à jour sur une vraie machine à vérifier, G-02 et G-06) |
 | L3 Fond parallax | Surface layer-shell, couches de profondeur (MiDaS ONNX), parallax souris | Fait côté code, dans `dev` (vu sur un vrai bureau COSMIC, échelle 150 % gérée ; parallax à la souris via l'accueil de L4) ; en attente de `main` (v0.3.0) |
 | L4 Lanceur, pages et widgets | Grille d'apps (fichiers `.desktop`), plusieurs pages d'accueil avec des apps différentes, widgets JSON avec appels d'API, page d'accueil qui transmet la souris au fond | Fait côté code (accueil libcosmic sur chaque écran, apps différentes par page modifiables à la souris, widgets avec appels d'API, souris transmise au fond, accueil à la place des icônes de COSMIC dans l'image ; vérifié sous sway en CI, pas encore utilisé sur un vrai COSMIC : G-15) |
-| L5 Screen States | Moteur d'états, déclencheurs (API, planning, manuel), transitions | En cours (moteur porté d'Android, états évalués et affichés par l'accueil, vérifié sous sway) |
-| L6 ISO installable | ISO via bootc-image-builder, premier démarrage, doc d'installation | À faire |
+| L5 Screen States | Moteur d'états, déclencheurs (API, planning, manuel), transitions | Fait côté code (moteur porté d'Android avec les mêmes règles et le même JSON de déclencheur ; états installés en ligne de commande, évalués et affichés par l'accueil ; vérifié sous sway en CI ; pas d'éditeur graphique ni de fond par état : G-04) |
+| L6 ISO installable | ISO via bootc-image-builder, premier démarrage, doc d'installation | Suivant |
 
 L2 passe avant le shell graphique pour valider tôt la chaîne de mise à jour automatique.

@@ -25,7 +25,7 @@ Mis à jour le 2026-12-02.
 
 Démo : `cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json` affiche `OK meteo-paris (Météo Paris), 3 champ(s)` puis les valeurs lues (`Température (°C) = 7.0`, `Vent (km/h) = 14.2`, `Mesure = 2026-12-02T09:00`).
 
-Commandes vérifiées le 2026-12-02 (Rust 1.100, clone propre de `docs/l4-termine`) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (99 tests verts ; à L3 : 57, dont le cas « fichier /etc illisible » ; le test du vrai modèle MiDaS tourne en CI avec `PHASMA_MIDAS_MODEL`).
+Commandes vérifiées le 2026-12-02 (Rust 1.100, clone propre de `docs/l4-termine`) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (115 tests verts à la fin de L5, 99 à L4, 57 à L3, dont le cas « fichier /etc illisible » ; le test du vrai modèle MiDaS tourne en CI avec `PHASMA_MIDAS_MODEL`).
 
 ## Où en sont les branches (2026-12-02)
 
@@ -33,5 +33,6 @@ Le travail se fait sur le pop-os de Timothe (vrai bureau COSMIC).
 - `main` : L1 (`v0.1.0`) et L2 (`v0.2.0`). Image `ghcr.io/timothesandt/phasma-linux` (`latest` et `dev`) téléchargeable sans identifiant : le manifeste répond 200 avec un jeton anonyme, le paquet est donc public.
 - `dev` : L3 (PR #23). PR `dev` → `main` (v0.3.0) à ouvrir par Timothe.
 - `milestone/L4` : L4 terminé côté code (PR #24 à #28 et fin de jalon). PR `milestone/L4` → `dev` ouverte, à fusionner après la publication de v0.3.0 sur `main` (règle de la méthode).
-- Démo complète sans écran : `scripts/test-accueil-sway.sh` (fond, accueil, clic, molette, widget, « Afficher dans le dossier », modifications à la souris).
+- `milestone/L5` (part de `milestone/L4`) : L5 terminé côté code (PR #31, #32 et fin de jalon). PR vers `dev` à ouvrir une fois L4 fusionné dans `dev`, pour ne pas mélanger les deux jalons dans une même revue.
+- Démo complète sans écran : `scripts/test-accueil-sway.sh` (fond, accueil, clic, molette, widget, « Afficher dans le dossier », modifications à la souris, Screen States manuel et automatique).
 - Points de revue reportés : G-14.
