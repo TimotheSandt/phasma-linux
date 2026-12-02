@@ -11,11 +11,16 @@ publish.workspace = true
 default = ["midas"]
 # Inférence MiDaS en pur Rust (tract) : aucune bibliothèque native à installer.
 midas = ["dep:tract-onnx"]
+# Téléchargement du modèle officiel au premier lancement, avec vérification SHA-256.
+download = ["midas", "dep:ureq", "dep:sha2"]
 
 [dependencies]
 image.workspace = true
 thiserror.workspace = true
 tract-onnx = { version = "0.23", optional = true }
+# Certificats du système (mis à jour par Fedora, et compatibles avec les proxys d'entreprise).
+ureq = { version = "3", optional = true, features = ["platform-verifier"] }
+sha2 = { version = "0.11", optional = true }
 
 [lints]
 workspace = true

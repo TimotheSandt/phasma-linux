@@ -1,0 +1,429 @@
+//! Côté Wayland : une surface layer-shell (couche « background ») par écran, suivi du pointeur,
+//! rafraîchissement seulement pendant l'animation (aucun calcul au repos).
+
+use std::ptr::NonNull;
+use std::time::Instant;
+
+use image::RgbaImage;
+use phasma_depth::parallax::ParallaxConfig;
+use raw_window_handle::{
+    RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
+};
+use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, FrameCallbackData};
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
+use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+    LayerSurfaceConfigure,
+};
+use smithay_client_toolkit::{delegate_registry, registry_handlers};
+use wayland_client::globals::registry_queue_init;
+use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
+use wayland_client::{Connection, Proxy, QueueHandle};
+
+use crate::WallpaperError;
+use crate::motion::Motion;
+use crate::render::Gpu;
+use crate::transform;
+
+pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), WallpaperError> {
+    let wl = |e: &dyn std::fmt::Display| WallpaperError::Wayland(e.to_string());
+    let conn = Connection::connect_to_env().map_err(|e| wl(&e))?;
+    let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| wl(&e))?;
+    let qh = queue.handle();
+    let compositor = CompositorState::bind(&globals, &qh)
+        .map_err(|_| WallpaperError::Missing("wl_compositor"))?;
+    let layer_shell = LayerShell::bind(&globals, &qh)
+        .map_err(|_| WallpaperError::Missing("zwlr_layer_shell_v1 (fonds d'écran)"))?;
+    let mut state = Wallpaper {
+        registry: RegistryState::new(&globals),
+        seats: SeatState::new(&globals, &qh),
+        outputs: OutputState::new(&globals, &qh),
+        compositor,
+        layer_shell,
+        conn: conn.clone(),
+        instance: wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        }),
+        gpu: None,
+        layers,
+        config,
+        screens: Vec::new(),
+        pointer: None,
+        start: Instant::now(),
+        error: None,
+        exit: false,
+    };
+    while !state.exit {
+        queue.blocking_dispatch(&mut state).map_err(|e| wl(&e))?;
+        if let Some(e) = state.error.take() {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Un écran : sa surface layer-shell et son rendu.
+struct Screen {
+    output: wl_output::WlOutput,
+    layer: LayerSurface,
+    surface: Option<wgpu::Surface<'static>>,
+    bindings: Option<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Taille logique donnée par le compositeur.
+    size: (u32, u32),
+    scale: i32,
+    motion: Motion,
+    configured: bool,
+    /// Un rappel de « frame » est déjà demandé : on attend le compositeur pour redessiner.
+    frame_pending: bool,
+}
+
+struct Wallpaper {
+    registry: RegistryState,
+    seats: SeatState,
+    outputs: OutputState,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
+    conn: Connection,
+    instance: wgpu::Instance,
+    gpu: Option<Gpu>,
+    layers: Vec<RgbaImage>,
+    config: ParallaxConfig,
+    screens: Vec<Screen>,
+    pointer: Option<wl_pointer::WlPointer>,
+    start: Instant,
+    error: Option<WallpaperError>,
+    exit: bool,
+}
+
+/// Surface wgpu pour une surface Wayland.
+fn create_wgpu_surface(
+    instance: &wgpu::Instance,
+    conn: &Connection,
+    surface: &wl_surface::WlSurface,
+) -> Result<wgpu::Surface<'static>, WallpaperError> {
+    let display = NonNull::new(conn.backend().display_ptr().cast())
+        .ok_or_else(|| WallpaperError::Wayland("pointeur d'affichage nul".into()))?;
+    let window = NonNull::new(surface.id().as_ptr().cast())
+        .ok_or_else(|| WallpaperError::Wayland("pointeur de surface nul".into()))?;
+    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+        raw_display_handle: Some(RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+            display,
+        ))),
+        raw_window_handle: RawWindowHandle::Wayland(WaylandWindowHandle::new(window)),
+    };
+    // SÉCURITÉ : la connexion et la surface Wayland vivent plus longtemps que la surface wgpu :
+    // `Screen` détruit `surface` (wgpu) avant `layer` (Wayland), et `Wallpaper` garde `conn`
+    // jusqu'à la fin de `run`.
+    #[allow(unsafe_code)]
+    let surface = unsafe { instance.create_surface_unsafe(target) };
+    surface.map_err(|e| WallpaperError::Gpu(e.to_string()))
+}
+
+impl Wallpaper {
+    fn add_screen(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let surface = self.compositor.create_surface(qh);
+        let layer = self.layer_shell.create_layer_surface(
+            qh,
+            surface,
+            Layer::Background,
+            Some("phasma-wallpaper"),
+            Some(&output),
+        );
+        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_size(0, 0);
+        layer.commit();
+        self.screens.push(Screen {
+            output,
+            layer,
+            surface: None,
+            bindings: None,
+            size: (0, 0),
+            scale: 1,
+            motion: Motion::new(self.config),
+            configured: false,
+            frame_pending: false,
+        });
+    }
+
+    fn screen_of(&mut self, surface: &wl_surface::WlSurface) -> Option<usize> {
+        self.screens
+            .iter()
+            .position(|s| s.layer.wl_surface() == surface)
+    }
+
+    /// (Re)configure la surface wgpu d'un écran à sa taille physique.
+    fn configure_screen(&mut self, i: usize) {
+        let screen = &mut self.screens[i];
+        if screen.surface.is_none() {
+            match create_wgpu_surface(&self.instance, &self.conn, screen.layer.wl_surface()) {
+                Ok(s) => screen.surface = Some(s),
+                Err(e) => {
+                    self.error = Some(e);
+                    return;
+                }
+            }
+        }
+        let Some(surface) = screen.surface.as_ref() else {
+            return;
+        };
+        if self.gpu.is_none() {
+            match Gpu::new(&self.instance, surface, &self.layers) {
+                Ok(g) => self.gpu = Some(g),
+                Err(e) => {
+                    self.error = Some(e);
+                    return;
+                }
+            }
+        }
+        let Some(gpu) = self.gpu.as_ref() else { return };
+        if screen.bindings.is_none() {
+            screen.bindings = Some(gpu.screen_bindings());
+        }
+        let s = screen.scale.max(1) as u32;
+        screen
+            .layer
+            .wl_surface()
+            .set_buffer_scale(screen.scale.max(1));
+        gpu.configure(surface, screen.size.0 * s, screen.size.1 * s);
+    }
+
+    fn draw(&mut self, qh: &QueueHandle<Self>, i: usize) {
+        let now = self.start.elapsed().as_secs_f64();
+        let Some(gpu) = self.gpu.as_ref() else { return };
+        let screen = &mut self.screens[i];
+        let (Some(surface), Some((buf, bind))) =
+            (screen.surface.as_ref(), screen.bindings.as_ref())
+        else {
+            return;
+        };
+        let scale = screen.scale.max(1) as f32;
+        let offsets: Vec<(f32, f32)> = screen
+            .motion
+            .tick(now, gpu.layer_count)
+            .into_iter()
+            .map(|(x, y)| (x * scale, y * scale))
+            .collect();
+        let physical = (screen.size.0 * scale as u32, screen.size.1 * scale as u32);
+        let margin = self.config.overscan_px() as f32 * scale;
+        let params = transform::params(physical, gpu.image_size, margin, &offsets);
+        // Le rappel doit être demandé avant `present`, qui valide la surface.
+        screen.frame_pending = screen.motion.animating();
+        if screen.frame_pending {
+            let wl = screen.layer.wl_surface();
+            wl.frame(qh, FrameCallbackData(wl.clone()));
+        }
+        if !gpu.draw(surface, buf, bind, &params) {
+            gpu.configure(surface, physical.0, physical.1);
+            screen.frame_pending = false;
+        }
+    }
+
+    /// Redessine un écran si rien n'est déjà prévu (sinon le prochain rappel s'en charge).
+    fn wake(&mut self, qh: &QueueHandle<Self>, i: usize) {
+        if self.screens[i].configured && !self.screens[i].frame_pending {
+            self.draw(qh, i);
+        }
+    }
+}
+
+impl CompositorHandler for Wallpaper {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        factor: i32,
+    ) {
+        if let Some(i) = self.screen_of(surface)
+            && self.screens[i].scale != factor
+        {
+            self.screens[i].scale = factor;
+            if self.screens[i].configured {
+                self.configure_screen(i);
+                self.screens[i].frame_pending = false;
+                self.wake(qh, i);
+            }
+        }
+    }
+
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
+
+    fn frame(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        _: u32,
+    ) {
+        if let Some(i) = self.screen_of(surface) {
+            self.screens[i].frame_pending = false;
+            if self.screens[i].motion.animating() {
+                self.draw(qh, i);
+            }
+        }
+    }
+
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+}
+
+impl OutputHandler for Wallpaper {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.outputs
+    }
+
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.add_screen(qh, output);
+    }
+
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
+        // `Screen` se détruit dans le bon ordre (surface wgpu avant la surface Wayland).
+        self.screens.retain(|s| s.output != output);
+    }
+}
+
+impl LayerShellHandler for Wallpaper {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        self.screens.retain(|s| &s.layer != layer);
+        if self.screens.is_empty() {
+            self.exit = true;
+        }
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        let Some(i) = self.screens.iter().position(|s| &s.layer == layer) else {
+            return;
+        };
+        let (w, h) = configure.new_size;
+        self.screens[i].size = (w.max(1), h.max(1));
+        self.screens[i].configured = true;
+        self.configure_screen(i);
+        self.screens[i].frame_pending = false;
+        self.draw(qh, i);
+    }
+}
+
+impl SeatHandler for Wallpaper {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seats
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            self.pointer = self.seats.get_pointer(qh, &seat).ok();
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer
+            && let Some(p) = self.pointer.take()
+        {
+            p.release();
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for Wallpaper {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            let Some(i) = self.screen_of(&event.surface) else {
+                continue;
+            };
+            let size = self.screens[i].size;
+            match event.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    self.screens[i]
+                        .motion
+                        .pointer_at(event.position.0, event.position.1, size);
+                }
+                PointerEventKind::Leave { .. } => self.screens[i].motion.pointer_left(),
+                _ => continue,
+            }
+            self.wake(qh, i);
+        }
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        // La surface wgpu pointe vers la surface Wayland : elle doit partir en premier.
+        self.bindings = None;
+        self.surface = None;
+    }
+}
+
+delegate_registry!(Wallpaper);
+
+impl ProvidesRegistryState for Wallpaper {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry
+    }
+    registry_handlers![OutputState, SeatState];
+}
+
+smithay_client_toolkit::delegate_dispatch2!(Wallpaper);

@@ -3,7 +3,8 @@
 **PHASMA Linux** : version Linux de PHASMA (repo Android : `TimotheSandt/Phasma`). Deux parties dans ce dépôt :
 - `crates/` : workspace Rust. `phasma-core` (logique pure : widgets JSON au format Android, JSONPath, conditions de Screen States) et `phasma-shell` (le shell COSMIC ; pour l'instant un outil en ligne de commande).
 - `crates/phasma-update` : réglage des mises à jour de la distribution (auto / proposée / manuelle).
-- `crates/phasma-depth` : fond parallax (profondeur MiDaS ONNX via tract, découpe en couches, calcul des décalages). Le modèle (66,8 Mo) n'est **jamais** versionné.
+- `crates/phasma-depth` : fond parallax (profondeur MiDaS ONNX via tract, découpe en couches, calcul des décalages). Le modèle (66,8 Mo) n'est **jamais** versionné : `phasma-shell model` le télécharge dans `~/.cache/phasma/models` (SHA-256 vérifié).
+- `crates/phasma-wallpaper` : le fond à l'écran (layer-shell + wgpu). Test sans écran : `scripts/test-fond-sway.sh` (paquets `sway grim mesa-vulkan-drivers`).
 - `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler
@@ -23,6 +24,8 @@ cargo run -p phasma-update -- --dry-run scheduled   # montre ce que ferait le mi
 # Modèle : https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx (SHA-256 dans midas.rs::MODEL_SHA256)
 PHASMA_MIDAS_MODEL=/chemin/model-small.onnx cargo test -p phasma-depth real_model   # test avec le vrai modèle
 cargo run --release -p phasma-shell -- depth crates/phasma-depth/tests/fixtures/scene.png --model /chemin/model-small.onnx --out /tmp/couches
+cargo run --release -p phasma-shell -- wallpaper photo.jpg   # fond parallax (bureau Wayland ; télécharge le modèle au premier lancement)
+cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
 ```
 
