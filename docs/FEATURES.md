@@ -9,8 +9,8 @@
 | LNX-10 | Image bootc COSMIC Atomic + build quotidien | L2 | Partiel (Containerfile + CI écrits, jamais construits) |
 | LNX-11 | Mises à jour automatiques + retour arrière | L2 | Partiel (logique testée, pas vérifiée sur un vrai système) |
 | LNX-12 | Réglage des mises à jour : automatiques / proposées (notification, l'utilisateur accepte) / manuelles | L2 | Partiel (logique testée, pas vérifiée sur un vrai système) |
-| LNX-20 | Fond parallax layer-shell | L3 | Partiel (calcul des décalages et lissage testés ; rendu layer-shell absent) |
-| LNX-21 | Découpe en couches MiDaS (ONNX) | L3 | Partiel (profondeur + couches vérifiées avec le vrai modèle ; téléchargement automatique du modèle absent) |
+| LNX-20 | Fond parallax layer-shell | L3 | Partiel (vérifié sous sway sans écran avec pointeur virtuel, en CI ; pas encore vu sur un vrai bureau COSMIC) |
+| LNX-21 | Découpe en couches MiDaS (ONNX) | L3 | Fait (profondeur et couches vérifiées avec le vrai modèle, modèle téléchargé et vérifié au premier lancement) |
 | LNX-30 | Lanceur d'apps | L4 | Absent |
 | LNX-31 | Widgets affichés + appels d'API | L4 | Absent |
 | LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Absent |

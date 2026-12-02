@@ -17,7 +17,8 @@ Le bureau PHASMA a **plusieurs pages**, comme l'écran d'accueil Android : chaqu
 - `phasma-core` : logique pure (widgets JSON, JSONPath, conditions, plus tard moteur de Screen States). **N'importe rien de graphique, de Wayland ni de réseau.**
 - `phasma-update` : politique de mise à jour (modes, plan d'actions, lecture de `bootc status`) et binaire `phasma-update`.
 - `phasma-shell` : binaire. Assemble l'interface (à venir) et les outils en ligne de commande.
-- `phasma-depth` : estimation de profondeur MiDaS (fonctionnalité `midas`, tract), découpe en couches avec remplissage de l'arrière-plan, calcul du parallax. Aucune dépendance Wayland : testable partout.
+- `phasma-depth` : estimation de profondeur MiDaS (fonctionnalité `midas`, tract), téléchargement vérifié du modèle (fonctionnalité `download`), découpe en couches avec remplissage de l'arrière-plan, calcul du parallax. Aucune dépendance Wayland : testable partout.
+- `phasma-wallpaper` : le fond d'écran à l'écran (smithay-client-toolkit + wgpu). Seul crate du workspace autorisé à contenir du code `unsafe` (`unsafe_code = "deny"` au lieu de `forbid`), pour un seul bloc commenté : donner la surface Wayland à wgpu.
 - À venir : `phasma-net` (appels d'API des widgets).
 
 Règle de couches : `phasma-core` en bas, importé par tous, n'importe aucun autre crate du workspace.
