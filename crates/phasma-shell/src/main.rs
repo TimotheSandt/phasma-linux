@@ -35,6 +35,9 @@ const USAGE: &str = "Usage :
       Affiche les réglages du fond réellement utilisés et d'où ils viennent.
   phasma-shell model
       Télécharge le modèle MiDaS s'il manque et affiche son chemin.
+  phasma-shell home
+      Affiche la page d'accueil sur chaque écran (apps de la page, points des pages) et
+      transmet la souris au fond parallax. Molette ou points : changer de page.
   phasma-shell apps [texte]
       Liste les apps installées (identifiant puis nom), filtrées par un texte.
   phasma-shell launch <app>
@@ -85,6 +88,7 @@ fn main() -> ExitCode {
         },
         ["apps", filter @ ..] if filter.len() <= 1 => report(list_apps(filter.first().copied())),
         ["launch", app] => report(launch(app)),
+        ["home"] => report(home()),
         ["pages", rest @ ..] => report(pages(rest)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
@@ -280,7 +284,10 @@ fn wallpaper(a: &DepthArgs) -> Result<(), String> {
         image.width(),
         image.height()
     );
-    phasma_wallpaper::run(layers, ParallaxConfig::default()).map_err(|e| e.to_string())
+    let socket =
+        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    phasma_wallpaper::run(layers, ParallaxConfig::default(), socket.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 /// Profondeur depuis le cache si possible, sinon calculée avec MiDaS puis mise en cache.
@@ -433,6 +440,64 @@ fn launch(id: &str) -> Result<(), String> {
     catalog::launch(app)?;
     println!("OK {} lancée", app.entry.name);
     Ok(())
+}
+
+fn home() -> Result<(), String> {
+    use std::sync::{Arc, Mutex};
+    let catalog = catalog::scan_session();
+    let file = pages_file::session_file();
+    let (pages, warning) = pages_file::load(file.as_deref(), catalog.ids());
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    let tiles = catalog
+        .apps
+        .iter()
+        .map(|a| {
+            let e = &a.entry;
+            let tile = phasma_home::Tile {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                icon: e.icon.clone(),
+            };
+            (e.id.clone(), tile)
+        })
+        .collect();
+    let apps = Arc::new(catalog);
+    let launch_apps = Arc::clone(&apps);
+    let launch: phasma_home::LaunchFn = Arc::new(move |id: &str| {
+        let app = launch_apps
+            .get(id)
+            .ok_or_else(|| format!("app « {id} » introuvable"))?;
+        catalog::launch(app)
+    });
+    // Relecture quand le fichier change (édité à la main ou par `phasma-shell pages`).
+    let modified = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+    let last = Mutex::new(file.as_deref().and_then(modified));
+    let reload_apps = Arc::clone(&apps);
+    let reload: phasma_home::ReloadFn = Arc::new(move || {
+        let f = file.as_deref()?;
+        let now = modified(f);
+        let mut last = last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        let (pages, warning) = pages_file::load(Some(f), reload_apps.ids());
+        if let Some(w) = warning {
+            eprintln!("attention : {w}");
+        }
+        Some(pages)
+    });
+    let pointer_socket =
+        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    phasma_home::run(phasma_home::Flags {
+        home: pages,
+        tiles,
+        launch,
+        reload,
+        pointer_socket,
+    })
 }
 
 /// Numéro de page donné par l'utilisateur (1 = première) → index.

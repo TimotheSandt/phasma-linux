@@ -13,7 +13,7 @@
 3. `docs/ARCHITECTURE.md` (crates, couches, choix de la base de distro).
 4. `docs/VISION.md`. Contexte historique : docs « Desktop v1.0 » (concept CustomShell, Tauri) dans les fichiers du projet Claude, `knowledge/`. Ils ne font **pas** foi quand ils contredisent `docs/ARCHITECTURE.md`.
 
-## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable ; minimum 1.91 à cause de tract)
+## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable ; minimum 1.93 à cause de libcosmic)
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings

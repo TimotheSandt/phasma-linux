@@ -4,8 +4,9 @@ ARG FEDORA_VERSION=44
 
 # --- Compilation des binaires PHASMA, avec la même Fedora que l'image finale ---
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
-# wayland-devel : le fond d'écran (phasma-wallpaper) se lie à libwayland-client.
-RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc wayland-devel pkgconf-pkg-config && dnf clean all
+# wayland-devel : le fond d'écran (phasma-wallpaper) se lie à libwayland-client ;
+# libxkbcommon-devel : la page d'accueil (libcosmic).
+RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc wayland-devel libxkbcommon-devel pkgconf-pkg-config && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates

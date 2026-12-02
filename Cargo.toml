@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/phasma-core", "crates/phasma-depth", "crates/phasma-shell", "crates/phasma-update", "crates/phasma-wallpaper"]
+members = ["crates/phasma-core", "crates/phasma-depth", "crates/phasma-home", "crates/phasma-shell", "crates/phasma-update", "crates/phasma-wallpaper"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.93"
 license = "LicenseRef-Proprietary"
 publish = false
 

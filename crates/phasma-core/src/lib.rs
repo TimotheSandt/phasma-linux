@@ -6,5 +6,6 @@
 pub mod apps;
 pub mod jsonpath;
 pub mod pages;
+pub mod pointer;
 pub mod trigger;
 pub mod widget;

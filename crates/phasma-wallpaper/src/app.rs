@@ -1,16 +1,22 @@
 //! Côté Wayland : une surface layer-shell (couche « background ») par écran, suivi du pointeur,
 //! rafraîchissement seulement pendant l'animation (aucun calcul au repos).
 
+use std::os::unix::net::UnixDatagram;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::time::Instant;
 
 use image::RgbaImage;
+use phasma_core::pointer::PointerMessage;
 use phasma_depth::parallax::ParallaxConfig;
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
 };
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState, FrameCallbackData};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::reexports::calloop::generic::Generic;
+use smithay_client_toolkit::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
+use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
@@ -36,10 +42,14 @@ use crate::motion::Motion;
 use crate::render::Gpu;
 use crate::transform::{self, SCALE_ONE};
 
-pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), WallpaperError> {
+pub fn run(
+    layers: Vec<RgbaImage>,
+    config: ParallaxConfig,
+    pointer_socket: Option<&Path>,
+) -> Result<(), WallpaperError> {
     let wl = |e: &dyn std::fmt::Display| WallpaperError::Wayland(e.to_string());
     let conn = Connection::connect_to_env().map_err(|e| wl(&e))?;
-    let (globals, mut queue) = registry_queue_init(&conn).map_err(|e| wl(&e))?;
+    let (globals, queue) = registry_queue_init(&conn).map_err(|e| wl(&e))?;
     let qh = queue.handle();
     let compositor = CompositorState::bind(&globals, &qh)
         .map_err(|_| WallpaperError::Missing("wl_compositor"))?;
@@ -73,14 +83,79 @@ pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), Wallpap
         start: Instant::now(),
         error: None,
         exit: false,
+        qh: qh.clone(),
+    };
+    let mut event_loop: EventLoop<Wallpaper> = EventLoop::try_new().map_err(|e| wl(&e))?;
+    WaylandSource::new(conn.clone(), queue)
+        .insert(event_loop.handle())
+        .map_err(|e| wl(&e.error))?;
+    // Pointeur transmis par la page d'accueil (sous COSMIC, le fond ne le reçoit pas lui-même).
+    let _socket = match pointer_socket.map(PointerSocket::bind).transpose() {
+        Ok(Some(socket)) => {
+            let fd = socket.socket.try_clone().map_err(|e| wl(&e))?;
+            event_loop
+                .handle()
+                .insert_source(
+                    Generic::new(fd, Interest::READ, Mode::Level),
+                    |_, sock, state: &mut Wallpaper| {
+                        let mut buf = [0u8; 256];
+                        while let Ok(n) = sock.recv(&mut buf) {
+                            if let Some(msg) = std::str::from_utf8(&buf[..n])
+                                .ok()
+                                .and_then(PointerMessage::decode)
+                            {
+                                state.remote_pointer(&msg);
+                            }
+                        }
+                        Ok(PostAction::Continue)
+                    },
+                )
+                .map_err(|e| wl(&e.error))?;
+            Some(socket)
+        }
+        Ok(None) => None,
+        // Sans le lien, le fond marche quand même (pointeur direct, comme sous sway).
+        Err(e) => {
+            eprintln!("attention : lien avec l'accueil impossible : {e}");
+            None
+        }
     };
     while !state.exit {
-        queue.blocking_dispatch(&mut state).map_err(|e| wl(&e))?;
+        event_loop.dispatch(None, &mut state).map_err(|e| wl(&e))?;
         if let Some(e) = state.error.take() {
             return Err(e);
         }
     }
     Ok(())
+}
+
+/// Socket où l'accueil envoie le pointeur ; le fichier est retiré à la fin.
+struct PointerSocket {
+    socket: UnixDatagram,
+    path: PathBuf,
+}
+
+impl PointerSocket {
+    fn bind(path: &Path) -> std::io::Result<Self> {
+        // Un fond précédent arrêté brutalement laisse le fichier : on le remplace.
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let socket = UnixDatagram::bind(path)?;
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            socket,
+            path: path.to_path_buf(),
+        })
+    }
+}
+
+impl Drop for PointerSocket {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 /// Un écran : sa surface layer-shell et son rendu.
@@ -119,6 +194,7 @@ struct Wallpaper {
     start: Instant,
     error: Option<WallpaperError>,
     exit: bool,
+    qh: QueueHandle<Self>,
 }
 
 /// Surface wgpu pour une surface Wayland.
@@ -276,6 +352,39 @@ impl Wallpaper {
                 self.wake(qh, i);
             }
         }
+    }
+
+    /// Position du pointeur reçue de l'accueil, pour l'écran qu'il nomme.
+    fn remote_pointer(&mut self, msg: &PointerMessage) {
+        let name = match msg {
+            PointerMessage::At { output, .. } | PointerMessage::Left { output } => output,
+        };
+        let Some(i) = self.screens.iter().position(|s| {
+            self.outputs
+                .info(&s.output)
+                .and_then(|info| info.name)
+                .is_some_and(|n| &n == name)
+        }) else {
+            return;
+        };
+        let size = self.screens[i].size;
+        match *msg {
+            PointerMessage::At {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => {
+                // Même écran, mais la surface de l'accueil peut avoir une autre taille.
+                let sx = x * f64::from(size.0) / width;
+                let sy = y * f64::from(size.1) / height;
+                self.screens[i].motion.pointer_at(sx, sy, size);
+            }
+            PointerMessage::Left { .. } => self.screens[i].motion.pointer_left(),
+        }
+        let qh = self.qh.clone();
+        self.wake(&qh, i);
     }
 
     /// Redessine un écran si rien n'est déjà prévu (sinon le prochain rappel s'en charge).

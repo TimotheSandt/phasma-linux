@@ -1,6 +1,7 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
-//! (taille donnée en arguments). Sert à tester le fond sans souris réelle, par exemple sous sway
+//! (taille donnée en arguments), `clic` (bouton gauche) ou `molette <crans>` (vers le bas si
+//! positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
 //!
 //! ```sh
@@ -11,7 +12,7 @@ use std::io::BufRead;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_registry, wl_seat};
+use wayland_client::protocol::{wl_pointer, wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
@@ -67,6 +68,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     for line in std::io::stdin().lock().lines() {
         let line = line?;
+        if line.trim() == "clic" {
+            // BTN_LEFT (linux/input-event-codes.h).
+            for state in [
+                wl_pointer::ButtonState::Pressed,
+                wl_pointer::ButtonState::Released,
+            ] {
+                pointer.button(time(), 0x110, state);
+                pointer.frame();
+                queue.roundtrip(&mut State)?;
+            }
+            println!("clic");
+            continue;
+        }
+        if let Some(n) = line.trim().strip_prefix("molette ") {
+            let crans: i32 = n.trim().parse()?;
+            pointer.axis_source(wl_pointer::AxisSource::Wheel);
+            pointer.axis_discrete(
+                time(),
+                wl_pointer::Axis::VerticalScroll,
+                15.0 * f64::from(crans),
+                crans,
+            );
+            pointer.frame();
+            queue.roundtrip(&mut State)?;
+            println!("molette {crans}");
+            continue;
+        }
         let mut it = line.split_whitespace().map(str::parse::<u32>);
         let (Some(Ok(x)), Some(Ok(y))) = (it.next(), it.next()) else {
             continue;
