@@ -99,22 +99,29 @@ impl Config {
     ///
     /// Un fichier présent mais invalide ne doit ni bloquer la sécurité, ni installer en silence
     /// contre l'avis de l'utilisateur : on retombe sur `prompt` et on renvoie l'erreur à journaliser.
+    /// Seul un fichier **absent** fait passer au suivant ; un fichier illisible (droits, octets
+    /// non UTF-8…) compte comme cassé.
     pub fn load(etc: &Path, vendor: &Path) -> (Self, Option<UpdateError>) {
+        let broken = |e: UpdateError| {
+            let cfg = Self {
+                mode: Mode::Prompt,
+                flatpak: true,
+            };
+            (cfg, Some(e))
+        };
         for path in [etc, vendor] {
             match std::fs::read_to_string(path) {
                 Ok(text) => {
                     return match Self::from_toml(&text) {
                         Ok(cfg) => (cfg, None),
-                        Err(e) => (
-                            Self {
-                                mode: Mode::Prompt,
-                                flatpak: true,
-                            },
-                            Some(e),
-                        ),
+                        Err(UpdateError::Config(e)) => {
+                            broken(UpdateError::Config(format!("{} : {e}", path.display())))
+                        }
+                        Err(e) => broken(e),
                     };
                 }
-                Err(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return broken(UpdateError::Config(format!("{} : {e}", path.display()))),
             }
         }
         (Self::default(), None)
@@ -275,6 +282,11 @@ mod tests {
         let (cfg, err) = Config::load(&etc, &vendor);
         assert_eq!(cfg.mode, Mode::Prompt);
         assert!(err.is_some());
+        // Octets non UTF-8 : illisible, donc cassé (et pas « absent » → vendor en `manual`).
+        std::fs::write(&etc, [0xff, 0xfe, b'\n']).unwrap();
+        let (cfg, err) = Config::load(&etc, &vendor);
+        assert_eq!(cfg.mode, Mode::Prompt);
+        assert!(err.unwrap().to_string().contains("etc.toml"));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(Config::load(&etc, &vendor), (Config::default(), None));
     }

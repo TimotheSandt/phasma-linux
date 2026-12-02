@@ -9,6 +9,14 @@ podman build -f image/Containerfile -t phasma-linux .   # depuis la racine du d�
 La CI (`.github/workflows/image.yml`) la reconstruit chaque jour pour inclure les correctifs Fedora,
 et la publie sur `ghcr.io/timothesandt/phasma-linux` (`latest` depuis `main`, `dev` depuis `dev`).
 
+## Visibilité du paquet GHCR
+GHCR crée le paquet en **privé** à sa première publication, même pour un dépôt public. Tant qu'il est privé,
+`bootc switch` et les mises à jour échouent sans identifiant. Après la première publication (fusion sur `dev`) :
+GitHub → Packages → `phasma-linux` → Package settings → Change visibility → **Public**. Vérification :
+```bash
+gh api /users/TimotheSandt/packages/container/phasma-linux --jq '{name, visibility}'   # attendu : "public"
+```
+
 ## Installer sur une Fedora Atomic existante (avant l'ISO du jalon L6)
 ```bash
 sudo bootc switch ghcr.io/timothesandt/phasma-linux:latest

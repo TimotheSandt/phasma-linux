@@ -29,5 +29,5 @@ RUN set -eux; \
     systemctl disable bootc-fetch-apply-updates.timer || true; \
     systemctl disable rpm-ostreed-automatic.timer || true; \
     systemctl enable phasma-update.timer; \
-    systemctl --global enable phasma-update-notify.path; \
+    systemctl --global enable phasma-update-notify.path phasma-update-notify.service; \
     bootc container lint

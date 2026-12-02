@@ -26,6 +26,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Libérer de la place disque
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -40,10 +42,11 @@ jobs:
         run: |
           set -eu
           image="${IMAGE,,}"
-          case "${GITHUB_REF_NAME}" in
-            main) channel=latest ;;
-            dev) channel=dev ;;
-            *) echo "branche ${GITHUB_REF_NAME} : pas de publication"; exit 0 ;;
+          # GITHUB_REF complet : un tag nommé « main » ou « dev » ne doit pas publier.
+          case "${GITHUB_REF}" in
+            refs/heads/main) channel=latest ;;
+            refs/heads/dev) channel=dev ;;
+            *) echo "${GITHUB_REF} : pas de publication"; exit 0 ;;
           esac
           echo "$TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
           stamp="$(date -u +%Y%m%d)"

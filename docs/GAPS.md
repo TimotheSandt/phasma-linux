@@ -1,7 +1,7 @@
 # Manques connus — PHASMA Linux
 
 - **G-01** — Aucune interface graphique : `phasma-shell` n'est qu'un outil en ligne de commande (L3/L4).
-- **G-02** — Image système jamais construite : `image/Containerfile` et `image.yml` sont écrits mais ne peuvent pas être testés dans le conteneur cloud (quay.io refusé). Première preuve attendue : le job « Image système » sur GitHub.
+- **G-02** — Image construite en CI (voir STATUS) mais jamais publiée ni démarrée : publication GHCR à la première fusion sur `dev`, puis paquet à passer en **public** (voir `image/README.md`). Démarrage réel (`bootc switch`) non testé.
 - **G-06** — Mises à jour non vérifiées sur un vrai système : format exact de `bootc status --format=json` (`cachedUpdate`) à confirmer ; notification (`notify-send --action`) et `pkexec` à tester sous COSMIC. Démo manuelle : `sudo phasma-update set-mode prompt`, `sudo systemctl start phasma-update.service`, la notification doit apparaître si une image plus récente existe.
 - **G-07** — Image non signée (cosign) : `bootc switch` ne vérifie pas encore la signature.
 - **G-08** — Les Flatpak installés par l'utilisateur (`--user`) ne sont pas mis à jour par `phasma-update`.

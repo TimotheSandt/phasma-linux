@@ -187,7 +187,7 @@ fn notify(dry_run: bool) -> ExitCode {
     } else {
         (
             "Mise à jour échouée",
-            "Relancez « phasma-update apply » dans un terminal pour voir l'erreur.",
+            "Relancez « sudo phasma-update apply » dans un terminal pour voir l'erreur.",
         )
     };
     let _ = Command::new("notify-send")
