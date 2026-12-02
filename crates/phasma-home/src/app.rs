@@ -227,12 +227,16 @@ impl HomeApp {
         }
         let (next, _) = states::apply_all(&self.engine, &commands, epoch_ms());
         if next != self.engine {
+            // Comme pour les actions de l'utilisateur : la mémoire ne change que si le fichier
+            // est écrit (sinon `phasma-shell states` verrait un autre état).
             match (self.save_engine)(&next) {
-                Ok(()) => self.error = None,
+                Ok(()) => {
+                    self.error = None;
+                    self.engine = next;
+                    self.clamp_left();
+                }
                 Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
             }
-            self.engine = next;
-            self.clamp_left();
         }
     }
 
@@ -867,6 +871,7 @@ impl cosmic::Application for HomeApp {
                 }
                 if let Some(states) = (self.reload_states)() {
                     self.states = states;
+                    self.clamp_left();
                 }
                 if let Some(engine) = (self.reload_engine)() {
                     self.engine = engine;

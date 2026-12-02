@@ -80,8 +80,10 @@ accueil=$!
 sleep 4
 kill -0 $accueil || { echo "KO l'accueil s'est arrêté"; cat "$out/accueil.log"; exit 1; }
 grim "$out/accueil.png"
-# L'accueil a appelé l'API du widget (2e requête après celle de widget-test).
+# L'accueil a appelé l'API du widget (2e requête après celle de widget-test) ; la CI peut être lente.
+for _ in $(seq 30); do [ "$(grep -c 'GET /meteo.json' "$out/api.log")" -ge 2 ] && break; sleep 0.5; done
 [ "$(grep -c 'GET /meteo.json' "$out/api.log")" -ge 2 ] || { echo "KO widget jamais appelé par l'accueil"; cat "$out/accueil.log"; exit 1; }
+sleep 1; grim "$out/accueil.png"
 echo "OK widget : l'accueil a appelé son API"
 
 # 1. Le fond suit le pointeur reçu par l'accueil.
