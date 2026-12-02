@@ -376,7 +376,13 @@ fn wallpaper_set(a: &DepthArgs) -> Result<(), String> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| at(dir, &e))?;
     }
-    std::fs::write(&file, new.to_toml()).map_err(|e| at(&file, &e))?;
+    // Fichier temporaire puis renommage : une coupure ne laisse jamais de réglages tronqués.
+    let tmp = file.with_extension(format!("toml.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, new.to_toml()).map_err(|e| at(&tmp, &e))?;
+    std::fs::rename(&tmp, &file).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        at(&file, &e)
+    })?;
     println!("OK fond choisi : {}", args.image.display());
     println!("  réglages : {}", file.display());
     println!("Il s'affichera à la prochaine ouverture de session (ou : phasma-shell wallpaper).");

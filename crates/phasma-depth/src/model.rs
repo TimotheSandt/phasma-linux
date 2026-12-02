@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::midas::{MODEL_SHA256, MODEL_URL};
+use crate::midas::{MODEL_BYTES, MODEL_SHA256, MODEL_URL};
 
 /// Nom du fichier dans le cache.
 pub const MODEL_FILE: &str = "model-small.onnx";
@@ -89,11 +89,18 @@ pub fn is_valid(path: &Path, expected: &str) -> bool {
         .is_ok_and(|h| h == expected)
 }
 
-/// Chemin du modèle : celui du système s'il est valide, sinon celui du cache, téléchargé s'il
+/// Vrai si le modèle du système est présent et a la bonne taille. Son empreinte n'est pas
+/// recalculée à chaque session : `/usr` est en lecture seule et vérifié par l'image (bootc),
+/// et le fichier y a été contrôlé au SHA-256 pendant la construction.
+pub fn is_system_model(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == MODEL_BYTES)
+}
+
+/// Chemin du modèle : celui du système s'il est là, sinon celui du cache, téléchargé s'il
 /// manque ou s'il est abîmé.
 pub fn ensure_model() -> Result<PathBuf, ModelError> {
     let system = Path::new(SYSTEM_MODELS_DIR).join(MODEL_FILE);
-    if is_valid(&system, MODEL_SHA256) {
+    if is_system_model(&system) {
         return Ok(system);
     }
     let env = |k| std::env::var(k).ok();
@@ -235,6 +242,22 @@ mod tests {
             Err(ModelError::Io { .. })
         ));
         assert!(!part.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn system_model_is_recognised_by_its_size() {
+        let dir = std::env::temp_dir().join(format!("phasma-sysmodel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(MODEL_FILE);
+        assert!(!is_system_model(&path), "absent");
+        std::fs::write(&path, b"trop court").unwrap();
+        assert!(!is_system_model(&path), "tronqué");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MODEL_BYTES)
+            .unwrap();
+        assert!(is_system_model(&path));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
