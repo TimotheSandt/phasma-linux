@@ -22,12 +22,19 @@ use smithay_client_toolkit::shell::wlr_layer::{
 use smithay_client_toolkit::{delegate_registry, registry_handlers};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
-use wayland_client::{Connection, Proxy, QueueHandle};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
+use wayland_protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
+use wayland_protocols::wp::viewporter::client::{
+    wp_viewport::WpViewport, wp_viewporter::WpViewporter,
+};
 
 use crate::WallpaperError;
 use crate::motion::Motion;
 use crate::render::Gpu;
-use crate::transform;
+use crate::transform::{self, SCALE_ONE};
 
 pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), WallpaperError> {
     let wl = |e: &dyn std::fmt::Display| WallpaperError::Wayland(e.to_string());
@@ -38,12 +45,21 @@ pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), Wallpap
         .map_err(|_| WallpaperError::Missing("wl_compositor"))?;
     let layer_shell = LayerShell::bind(&globals, &qh)
         .map_err(|_| WallpaperError::Missing("zwlr_layer_shell_v1 (fonds d'écran)"))?;
+    // Échelle fractionnaire : les deux protocoles sont nécessaires (sinon, échelle entière).
+    let fractional = match (
+        globals.bind::<WpFractionalScaleManagerV1, _, _>(&qh, 1..=1, ()),
+        globals.bind::<WpViewporter, _, _>(&qh, 1..=1, ()),
+    ) {
+        (Ok(m), Ok(v)) => Some((m, v)),
+        _ => None,
+    };
     let mut state = Wallpaper {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
         outputs: OutputState::new(&globals, &qh),
         compositor,
         layer_shell,
+        fractional,
         conn: conn.clone(),
         instance: wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
@@ -75,7 +91,11 @@ struct Screen {
     bindings: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Taille logique donnée par le compositeur.
     size: (u32, u32),
-    scale: i32,
+    /// Échelle en 120es (`SCALE_ONE` = 100 %).
+    scale120: u32,
+    /// Échelle fractionnaire : le tampon est dessiné aux pixels réels puis ramené à la taille
+    /// logique par le viewport. Absent si le compositeur ne la propose pas.
+    fractional: Option<(WpFractionalScaleV1, WpViewport)>,
     motion: Motion,
     configured: bool,
     /// Un rappel de « frame » est déjà demandé : on attend le compositeur pour redessiner.
@@ -88,6 +108,7 @@ struct Wallpaper {
     outputs: OutputState,
     compositor: CompositorState,
     layer_shell: LayerShell,
+    fractional: Option<(WpFractionalScaleManagerV1, WpViewporter)>,
     conn: Connection,
     instance: wgpu::Instance,
     gpu: Option<Gpu>,
@@ -138,6 +159,13 @@ impl Wallpaper {
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_size(0, 0);
+        let fractional = self.fractional.as_ref().map(|(manager, viewporter)| {
+            let wl = layer.wl_surface();
+            (
+                manager.get_fractional_scale(wl, qh, wl.clone()),
+                viewporter.get_viewport(wl, qh, ()),
+            )
+        });
         layer.commit();
         self.screens.push(Screen {
             output,
@@ -145,7 +173,8 @@ impl Wallpaper {
             surface: None,
             bindings: None,
             size: (0, 0),
-            scale: 1,
+            scale120: SCALE_ONE,
+            fractional,
             motion: Motion::new(self.config),
             configured: false,
             frame_pending: false,
@@ -186,12 +215,17 @@ impl Wallpaper {
         if screen.bindings.is_none() {
             screen.bindings = Some(gpu.screen_bindings());
         }
-        let s = screen.scale.max(1) as u32;
-        screen
-            .layer
-            .wl_surface()
-            .set_buffer_scale(screen.scale.max(1));
-        gpu.configure(surface, screen.size.0 * s, screen.size.1 * s);
+        let physical = transform::physical_size(screen.size, screen.scale120);
+        let wl = screen.layer.wl_surface();
+        match &screen.fractional {
+            // Tampon aux pixels réels, affiché à la taille logique.
+            Some((_, viewport)) => {
+                wl.set_buffer_scale(1);
+                viewport.set_destination(screen.size.0 as i32, screen.size.1 as i32);
+            }
+            None => wl.set_buffer_scale((screen.scale120 / SCALE_ONE).max(1) as i32),
+        }
+        gpu.configure(surface, physical.0, physical.1);
     }
 
     fn draw(&mut self, qh: &QueueHandle<Self>, i: usize) {
@@ -203,14 +237,14 @@ impl Wallpaper {
         else {
             return;
         };
-        let scale = screen.scale.max(1) as f32;
+        let scale = screen.scale120 as f32 / SCALE_ONE as f32;
         let offsets: Vec<(f32, f32)> = screen
             .motion
             .tick(now, gpu.layer_count)
             .into_iter()
             .map(|(x, y)| (x * scale, y * scale))
             .collect();
-        let physical = (screen.size.0 * scale as u32, screen.size.1 * scale as u32);
+        let physical = transform::physical_size(screen.size, screen.scale120);
         let margin = self.config.overscan_px() as f32 * scale;
         let params = transform::params(physical, gpu.image_size, margin, &offsets);
         // Le rappel doit être demandé avant `present`, qui valide la surface.
@@ -222,6 +256,25 @@ impl Wallpaper {
         if !gpu.draw(surface, buf, bind, &params) {
             gpu.configure(surface, physical.0, physical.1);
             screen.frame_pending = false;
+        }
+    }
+
+    /// Nouvelle échelle pour la surface `surface` : reconfigure et redessine.
+    fn set_scale(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        surface: &wl_surface::WlSurface,
+        scale120: u32,
+    ) {
+        if let Some(i) = self.screen_of(surface)
+            && self.screens[i].scale120 != scale120
+        {
+            self.screens[i].scale120 = scale120;
+            if self.screens[i].configured {
+                self.configure_screen(i);
+                self.screens[i].frame_pending = false;
+                self.wake(qh, i);
+            }
         }
     }
 
@@ -241,15 +294,13 @@ impl CompositorHandler for Wallpaper {
         surface: &wl_surface::WlSurface,
         factor: i32,
     ) {
-        if let Some(i) = self.screen_of(surface)
-            && self.screens[i].scale != factor
-        {
-            self.screens[i].scale = factor;
-            if self.screens[i].configured {
-                self.configure_screen(i);
-                self.screens[i].frame_pending = false;
-                self.wake(qh, i);
-            }
+        // Avec l'échelle fractionnaire, seule `preferred_scale` fait foi (l'échelle entière
+        // est arrondie au-dessus : 2 pour un écran à 150 %).
+        let fractional = self
+            .screen_of(surface)
+            .is_some_and(|i| self.screens[i].fractional.is_some());
+        if !fractional {
+            self.set_scale(qh, surface, factor.max(1) as u32 * SCALE_ONE);
         }
     }
 
@@ -414,6 +465,10 @@ impl Drop for Screen {
         // La surface wgpu pointe vers la surface Wayland : elle doit partir en premier.
         self.bindings = None;
         self.surface = None;
+        if let Some((scale, viewport)) = self.fractional.take() {
+            viewport.destroy();
+            scale.destroy();
+        }
     }
 }
 
@@ -427,3 +482,36 @@ impl ProvidesRegistryState for Wallpaper {
 }
 
 smithay_client_toolkit::delegate_dispatch2!(Wallpaper);
+
+impl Dispatch<WpFractionalScaleV1, wl_surface::WlSurface> for Wallpaper {
+    fn event(
+        state: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        surface: &wl_surface::WlSurface,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            state.set_scale(qh, surface, scale);
+        }
+    }
+}
+
+/// Objets sans évènements.
+macro_rules! no_events {
+    ($($proxy:ty),*) => {$(
+        impl Dispatch<$proxy, ()> for Wallpaper {
+            fn event(
+                _: &mut Self,
+                _: &$proxy,
+                _: <$proxy as Proxy>::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+            }
+        }
+    )*};
+}
+no_events!(WpFractionalScaleManagerV1, WpViewporter, WpViewport);
