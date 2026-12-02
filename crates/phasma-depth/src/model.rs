@@ -1,10 +1,13 @@
 //! Téléchargement du modèle MiDaS au premier lancement (G-09).
 //!
-//! Le fichier va dans `$XDG_CACHE_HOME/phasma/models/` (sinon `~/.cache/phasma/models/`). Il n'est
-//! accepté que si son SHA-256 est exactement celui du fichier officiel ([`MODEL_SHA256`]).
+//! L'image système PHASMA livre le modèle dans [`SYSTEM_MODELS_DIR`] : aucun réseau n'est alors
+//! nécessaire. Sinon le fichier est téléchargé dans `$XDG_CACHE_HOME/phasma/models/` (sinon
+//! `~/.cache/phasma/models/`). Un fichier n'est accepté que si son SHA-256 est exactement celui du
+//! fichier officiel ([`MODEL_SHA256`]).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -13,6 +16,19 @@ use crate::midas::{MODEL_SHA256, MODEL_URL};
 
 /// Nom du fichier dans le cache.
 pub const MODEL_FILE: &str = "model-small.onnx";
+
+/// Dossier du modèle livré avec l'image système.
+pub const SYSTEM_MODELS_DIR: &str = "/usr/share/phasma/models";
+
+/// Délai pour joindre le serveur.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Délai maximal sans recevoir de données pendant le téléchargement.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// Durée maximale d'un téléchargement complet (66 Mo, même sur une connexion lente).
+const GLOBAL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// Un fichier partiel plus vieux que ça vient d'un téléchargement interrompu (aucun téléchargement
+/// en cours ne dure plus longtemps que [`GLOBAL_TIMEOUT`]).
+const STALE_PART_AGE: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Error)]
 pub enum ModelError {
@@ -73,8 +89,13 @@ pub fn is_valid(path: &Path, expected: &str) -> bool {
         .is_ok_and(|h| h == expected)
 }
 
-/// Chemin du modèle dans le cache, téléchargé s'il manque ou s'il est abîmé.
+/// Chemin du modèle : celui du système s'il est valide, sinon celui du cache, téléchargé s'il
+/// manque ou s'il est abîmé.
 pub fn ensure_model() -> Result<PathBuf, ModelError> {
+    let system = Path::new(SYSTEM_MODELS_DIR).join(MODEL_FILE);
+    if is_valid(&system, MODEL_SHA256) {
+        return Ok(system);
+    }
     let env = |k| std::env::var(k).ok();
     let dir = models_dir(env("XDG_CACHE_HOME").as_deref(), env("HOME").as_deref())
         .ok_or(ModelError::NoCacheDir)?;
@@ -83,6 +104,7 @@ pub fn ensure_model() -> Result<PathBuf, ModelError> {
         return Ok(path);
     }
     std::fs::create_dir_all(&dir).map_err(io(&dir))?;
+    remove_stale_parts(&dir, SystemTime::now(), STALE_PART_AGE);
     // Nom propre à ce processus : deux lancements simultanés n'écrivent pas dans le même fichier.
     let partial = dir.join(format!("{MODEL_FILE}.{}.part", std::process::id()));
     if let Err(e) = download(MODEL_URL, &partial) {
@@ -93,9 +115,44 @@ pub fn ensure_model() -> Result<PathBuf, ModelError> {
     Ok(path)
 }
 
-/// Copie `url` dans `dest`.
+/// Supprime les fichiers partiels de téléchargements interrompus (coupure, arrêt brutal) plus
+/// vieux que `max_age`. Les erreurs sont ignorées : ce n'est que du ménage.
+pub fn remove_stale_parts(dir: &Path, now: SystemTime, max_age: Duration) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with(MODEL_FILE) && name.ends_with(".part")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > max_age));
+        if old {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Copie `url` dans `dest`, avec les certificats du système et des délais bornés.
 fn download(url: &str, dest: &Path) -> Result<(), ModelError> {
-    let mut response = ureq::get(url)
+    use ureq::tls::{RootCerts, TlsConfig};
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(READ_TIMEOUT))
+        .timeout_global(Some(GLOBAL_TIMEOUT))
+        .build()
+        .into();
+    let mut response = agent
+        .get(url)
         .call()
         .map_err(|e| ModelError::Download(e.to_string()))?;
     let mut reader = response.body_mut().with_config().limit(200 << 20).reader();
@@ -117,7 +174,10 @@ pub fn install_verified(partial: &Path, path: &Path, expected: &str) -> Result<(
             actual,
         });
     }
-    std::fs::rename(partial, path).map_err(io(path))
+    std::fs::rename(partial, path).map_err(|e| {
+        let _ = std::fs::remove_file(partial);
+        io(path)(e)
+    })
 }
 
 #[cfg(test)]
@@ -165,6 +225,40 @@ mod tests {
         std::fs::write(&part, b"abc").unwrap();
         install_verified(&part, &dest, abc).unwrap();
         assert!(is_valid(&dest, abc) && !part.exists());
+
+        // Renommage impossible (la destination est un dossier non vide) : le partiel est supprimé.
+        let blocked = dir.join("bloque");
+        std::fs::create_dir_all(blocked.join("x")).unwrap();
+        std::fs::write(&part, b"abc").unwrap();
+        assert!(matches!(
+            install_verified(&part, &blocked, abc),
+            Err(ModelError::Io { .. })
+        ));
+        assert!(!part.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_old_partial_files_are_removed() {
+        let dir = std::env::temp_dir().join(format!("phasma-parts-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = dir.join(format!("{MODEL_FILE}.123.part"));
+        let other = dir.join("autre.part");
+        let model = dir.join(MODEL_FILE);
+        for f in [&part, &other, &model] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        let hour = Duration::from_secs(3600);
+
+        remove_stale_parts(&dir, SystemTime::now(), hour);
+        assert!(part.exists(), "un téléchargement récent peut être en cours");
+
+        remove_stale_parts(&dir, SystemTime::now() + 2 * hour, hour);
+        assert!(!part.exists(), "le partiel abandonné est supprimé");
+        assert!(
+            other.exists() && model.exists(),
+            "rien d'autre n'est touché"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

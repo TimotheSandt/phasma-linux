@@ -25,6 +25,7 @@ cargo run -p phasma-update -- --dry-run scheduled   # montre ce que ferait le mi
 PHASMA_MIDAS_MODEL=/chemin/model-small.onnx cargo test -p phasma-depth real_model   # test avec le vrai modèle
 cargo run --release -p phasma-shell -- depth crates/phasma-depth/tests/fixtures/scene.png --model /chemin/model-small.onnx --out /tmp/couches
 cargo run --release -p phasma-shell -- wallpaper photo.jpg   # fond parallax (bureau Wayland ; télécharge le modèle au premier lancement)
+cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
 ```
