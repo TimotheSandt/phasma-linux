@@ -6,7 +6,7 @@
 - `crates/phasma-depth` : fond parallax (profondeur MiDaS ONNX via tract, découpe en couches, calcul des décalages). Le modèle (66,8 Mo) n'est **jamais** versionné : `phasma-shell model` le télécharge dans `~/.cache/phasma/models` (SHA-256 vérifié).
 - `crates/phasma-wallpaper` : le fond à l'écran (layer-shell + wgpu). Test sans écran : `scripts/test-fond-sway.sh` (paquets `sway grim mesa-vulkan-drivers`).
 - `crates/phasma-net` : appels d'API des widgets (réseau local refusé sans accord, pas de redirection, aucun secret dans les messages).
-- `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev`).
+- `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3`).
 - `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler

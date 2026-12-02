@@ -3,7 +3,7 @@
 # sur sway sans écran (backend headless, rendu logiciel) avec un pointeur virtuel.
 # Comme sous COSMIC, l'accueil couvre le bureau : le fond ne reçoit plus la souris lui-même, il
 # bouge seulement si l'accueil lui transmet le pointeur.
-# Paquets (Ubuntu) : sway grim mesa-vulkan-drivers libxkbcommon-dev.
+# Paquets (Ubuntu) : sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3.
 #
 # Usage : scripts/test-accueil-sway.sh <dossier-cible-cargo> <modèle.onnx> <dossier-de-sortie>
 set -euo pipefail
