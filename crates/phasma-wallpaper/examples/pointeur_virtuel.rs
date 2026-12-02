@@ -1,0 +1,82 @@
+//! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
+//! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
+//! (taille donnée en arguments). Sert à tester le fond sans souris réelle, par exemple sous sway
+//! sans écran :
+//!
+//! ```sh
+//! printf '0 0\n' | cargo run -p phasma-wallpaper --example pointeur_virtuel -- 1280 720
+//! ```
+
+use std::io::BufRead;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::{wl_registry, wl_seat};
+use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
+    zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
+
+struct State;
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+macro_rules! ignore_events {
+    ($($t:ty),*) => {$(
+        impl Dispatch<$t, ()> for State {
+            fn event(_: &mut Self, _: &$t, _: <$t as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+ignore_events!(
+    wl_seat::WlSeat,
+    ZwlrVirtualPointerManagerV1,
+    ZwlrVirtualPointerV1
+);
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<u32> = std::env::args()
+        .skip(1)
+        .map(|a| a.parse())
+        .collect::<Result<_, _>>()?;
+    let [w, h] = args[..] else {
+        return Err("usage : pointeur_virtuel <largeur> <hauteur>".into());
+    };
+    let conn = Connection::connect_to_env()?;
+    let (globals, mut queue) = registry_queue_init::<State>(&conn)?;
+    let qh = queue.handle();
+    let seat: wl_seat::WlSeat = globals.bind(&qh, 1..=7, ())?;
+    let manager: ZwlrVirtualPointerManagerV1 = globals.bind(&qh, 1..=2, ())?;
+    let pointer = manager.create_virtual_pointer(Some(&seat), &qh, ());
+    queue.roundtrip(&mut State)?;
+    let time = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u32)
+    };
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        let mut it = line.split_whitespace().map(str::parse::<u32>);
+        let (Some(Ok(x)), Some(Ok(y))) = (it.next(), it.next()) else {
+            continue;
+        };
+        pointer.motion_absolute(time(), x.min(w), y.min(h), w, h);
+        pointer.frame();
+        queue.roundtrip(&mut State)?;
+        println!("pointeur en {x} {y}");
+    }
+    pointer.destroy();
+    queue.roundtrip(&mut State)?;
+    Ok(())
+}

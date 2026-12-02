@@ -5,8 +5,8 @@
 |---|---|---|
 | Langage | Rust (édition 2024) | Comme COSMIC ; déjà prévu par l'ancien concept Desktop. |
 | Interface | libcosmic (iced) + surfaces layer-shell (`zwlr_layer_shell_v1`) | Rendu identique à COSMIC, fond et panneaux posés par le compositeur `cosmic-comp`. Remplace Tauri/WebView de l'ancien concept. |
-| Rendu parallax | wgpu (shader) | GPU, une texture par couche de profondeur. |
-| Profondeur IA | MiDaS au format ONNX via `ort` | Même modèle que sur Android ; téléchargé au premier lancement, jamais versionné. |
+| Rendu parallax | Surface layer-shell (smithay-client-toolkit) + wgpu | GPU, une texture par couche de profondeur, posée en arrière-plan par `cosmic-comp`. |
+| Profondeur IA | MiDaS v2.1 small au format ONNX via `tract` (pur Rust) | Même modèle que sur Android ; téléchargé au premier lancement, jamais versionné. `tract` plutôt que `ort` : aucune bibliothèque native à embarquer dans l'image, 0,7 s par image en release (calcul fait une seule fois par fond d'écran). |
 | Stockage | TOML (config) + SQLite (`rusqlite`) si besoin | Simple, lisible. |
 | Distribution | Image bootc sur **Fedora COSMIC Atomic** (validé le 2026-12-02) | Mises à jour atomiques automatiques avec retour arrière. |
 
@@ -17,9 +17,16 @@ Le bureau PHASMA a **plusieurs pages**, comme l'écran d'accueil Android : chaqu
 - `phasma-core` : logique pure (widgets JSON, JSONPath, conditions, plus tard moteur de Screen States). **N'importe rien de graphique, de Wayland ni de réseau.**
 - `phasma-update` : politique de mise à jour (modes, plan d'actions, lecture de `bootc status`) et binaire `phasma-update`.
 - `phasma-shell` : binaire. Assemble l'interface (à venir) et les outils en ligne de commande.
-- À venir : `phasma-depth` (ONNX, découpe en couches), `phasma-net` (appels d'API des widgets).
+- `phasma-depth` : estimation de profondeur MiDaS (fonctionnalité `midas`, tract), téléchargement vérifié du modèle (fonctionnalité `download`), découpe en couches avec remplissage de l'arrière-plan, calcul du parallax. Aucune dépendance Wayland : testable partout.
+- `phasma-wallpaper` : le fond d'écran à l'écran (smithay-client-toolkit + wgpu). Seul crate du workspace autorisé à contenir du code `unsafe` (`unsafe_code = "deny"` au lieu de `forbid`), pour un seul bloc commenté : donner la surface Wayland à wgpu.
+- À venir : `phasma-net` (appels d'API des widgets).
 
 Règle de couches : `phasma-core` en bas, importé par tous, n'importe aucun autre crate du workspace.
+
+## Fond parallax (L3)
+1. Au choix d'un fond : MiDaS estime la profondeur (1 = proche), l'image est découpée en N couches (4 par défaut). Chaque couche est opaque sur sa zone et sur tout ce qui est devant, avec des couleurs reconstruites (« push-pull ») : quand une couche glisse, on voit un arrière-plan plausible et jamais de trou. Résultat mis en cache, le calcul n'est pas refait à chaque démarrage.
+2. Au rendu : chaque couche est décalée à l'opposé du pointeur, d'autant plus qu'elle est proche (24 px au premier plan, 15 % de ça pour le fond), avec un lissage exponentiel indépendant de la fréquence d'images. L'image est agrandie de la marge maximale pour qu'aucun bord ne soit visible.
+3. Contrainte Wayland : un fond d'écran ne reçoit la position du pointeur que quand celui-ci est sur le bureau (aucune fenêtre dessus). Ailleurs, la scène revient doucement au centre. C'est le comportement attendu d'un fond animé sous Wayland ; l'accéléromètre d'un portable est une autre source possible.
 
 ## Distribution (validée par Timothe le 2026-12-02)
 - `image/Containerfile` : `FROM quay.io/fedora-ostree-desktops/cosmic-atomic:<version>` + paquet PHASMA + identité visuelle.
