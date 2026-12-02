@@ -1,7 +1,8 @@
 //! Fichier des pages d'accueil (LNX-32) : `$XDG_CONFIG_HOME/phasma/pages.toml`
 //! (sinon `~/.config/phasma/pages.toml`). Absent : première installation (`Home::first_run`).
-//! Invalide : signalé, puis on repart de la première installation sans écraser le fichier
-//! tant que l'utilisateur ne modifie rien.
+//! Invalide : signalé, puis on repart de la première installation. Le fichier n'est pas écrasé
+//! tant que l'utilisateur ne modifie rien ; à la première modification, il est d'abord gardé
+//! sous `pages.toml.invalide` (`keep_invalid`).
 
 use std::path::{Path, PathBuf};
 
@@ -60,6 +61,18 @@ pub fn load<'a>(
             Some(format!("{} ignoré : {e}", file.display())),
         ),
     }
+}
+
+/// Met de côté un fichier invalide (`pages.toml` → `pages.toml.invalide`) avant d'en écrire
+/// un nouveau : l'utilisateur peut récupérer ce qu'il avait écrit à la main. Renvoie le chemin
+/// de la copie.
+pub fn keep_invalid(file: &Path) -> Result<Option<PathBuf>, String> {
+    if !file.exists() {
+        return Ok(None);
+    }
+    let kept = file.with_extension("toml.invalide");
+    std::fs::rename(file, &kept).map_err(|e| format!("{} : {e}", file.display()))?;
+    Ok(Some(kept))
 }
 
 /// Écrit les pages (fichier temporaire puis renommage : jamais de fichier tronqué).
@@ -126,6 +139,11 @@ mod tests {
         let (h, warn) = load(Some(&file), ["firefox"]);
         assert_eq!(h.pages[0].apps, ["firefox"]);
         assert!(warn.unwrap().contains("ignoré"));
+        // Première modification : l'ancien fichier est gardé à côté, puis le nouveau écrit.
+        let kept = keep_invalid(&file).unwrap().unwrap();
+        save(&file, &h).unwrap();
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "pas du toml [");
+        assert_eq!(load(Some(&file), ["firefox"]).0, h);
         assert_eq!(
             user_file(None, Some("/home/t")),
             Some(PathBuf::from("/home/t/.config/phasma/pages.toml"))

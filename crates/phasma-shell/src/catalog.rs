@@ -63,7 +63,8 @@ pub fn application_dirs(
 }
 
 /// Fichiers `.desktop` d'un dossier `applications/`, sous-dossiers compris, avec leur
-/// identifiant.
+/// identifiant. Les liens vers des dossiers ne sont pas suivis (une boucle de liens figerait le
+/// scan) ; les liens vers des fichiers `.desktop` le sont (exports Flatpak).
 fn desktop_files(root: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -73,7 +74,10 @@ fn desktop_files(root: &Path) -> Vec<(String, PathBuf)> {
         };
         for item in read.flatten() {
             let path = item.path();
-            if path.is_dir() {
+            let Ok(kind) = item.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 stack.push(path);
             } else if path.extension().is_some_and(|e| e == "desktop")
                 && let Ok(rel) = path.strip_prefix(root)
@@ -277,6 +281,25 @@ mod tests {
         );
         assert_eq!(c.problems.len(), 1, "{:?}", c.problems);
         assert!(c.problems[0].contains("casse.desktop"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn symlink_loops_do_not_hang_the_scan() {
+        let root = temp("boucle");
+        let apps = root.join("applications");
+        write(
+            &apps.join("vraie.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Vraie\nExec=true\n",
+        );
+        std::fs::create_dir_all(apps.join("sous")).unwrap();
+        std::os::unix::fs::symlink(&apps, apps.join("sous/boucle")).unwrap();
+        // Un .desktop qui est un lien (comme les exports Flatpak) reste lu.
+        std::os::unix::fs::symlink(apps.join("vraie.desktop"), apps.join("sous/lien.desktop"))
+            .unwrap();
+        let c = scan(&[apps], "", "COSMIC", "");
+        let ids: Vec<_> = c.ids().collect();
+        assert_eq!(ids, ["sous-lien", "vraie"]);
         let _ = std::fs::remove_dir_all(root);
     }
 
