@@ -25,7 +25,7 @@ Mis à jour le 2026-12-02.
 
 Démo : `cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json` affiche `OK meteo-paris (Météo Paris), 3 champ(s)` puis les valeurs lues (`Température (°C) = 7.0`, `Vent (km/h) = 14.2`, `Mesure = 2026-12-02T09:00`).
 
-Commandes vérifiées le 2026-12-02 (Rust 1.100, clone propre de `docs/l4-termine`) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (115 tests verts à la fin de L5, 99 à L4, 57 à L3, dont le cas « fichier /etc illisible » ; le test du vrai modèle MiDaS tourne en CI avec `PHASMA_MIDAS_MODEL`).
+Commandes vérifiées le 2026-12-02 (Rust 1.100, clones propres de `docs/l4-termine` puis `docs/l5-termine`) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (115 tests verts à la fin de L5, 99 à L4, 57 à L3, dont le cas « fichier /etc illisible » ; le test du vrai modèle MiDaS tourne en CI avec `PHASMA_MIDAS_MODEL`).
 
 ## Où en sont les branches (2026-12-02)
 

@@ -9,4 +9,6 @@
 | L5 Screen States | Moteur d'états, déclencheurs (API, planning, manuel), transitions | Fait côté code (moteur porté d'Android avec les mêmes règles et le même JSON de déclencheur ; états installés en ligne de commande, évalués et affichés par l'accueil ; vérifié sous sway en CI ; pas d'éditeur graphique ni de fond par état : G-04) |
 | L6 ISO installable | ISO via bootc-image-builder, premier démarrage, doc d'installation | Suivant |
 
+« Fait côté code » : tout le contenu du jalon est écrit et testé (CI, sway sans écran), mais n'a pas encore été vérifié sur un vrai bureau COSMIC ; les fonctionnalités restent donc « Partiel » dans FEATURES tant que cette preuve manque.
+
 L2 passe avant le shell graphique pour valider tôt la chaîne de mise à jour automatique.
