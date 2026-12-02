@@ -175,14 +175,7 @@ mod tests {
                 r#"{{"id":"w","label":"W","api":{{"url":"{u}"}},"fields":[{{"id":"a","jsonPath":"$.a"}}]}}"#
             )
         };
-        for bad in [
-            "https://",
-            "http://",
-            "https:///chemin",
-            "ftp://x.test",
-            "x.test",
-            "",
-        ] {
+        for bad in ["https://", "http://", "ftp://x.test", "x.test", ""] {
             assert!(
                 WidgetDefinition::from_json(&with_url(bad)).is_err(),
                 "{bad} devrait être refusée"

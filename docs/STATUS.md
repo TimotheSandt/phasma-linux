@@ -10,4 +10,4 @@ Mis à jour le 2026-12-02.
 
 Démo : `cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json` affiche `OK meteo-paris (Météo Paris), 3 champ(s)` puis les valeurs lues (`Température (°C) = 7.0`, `Vent (km/h) = 14.2`, `Mesure = 2026-12-02T09:00`).
 
-Commandes vérifiées le 2026-12-02 (Rust 1.97) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (11 tests verts).
+Commandes vérifiées le 2026-12-02 (Rust 1.97) : `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (12 tests verts).
