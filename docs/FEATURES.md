@@ -8,9 +8,11 @@
 | LNX-04 | CI : format, clippy, tests | L1 | Partiel (écrite, pas encore exécutée sur GitHub) |
 | LNX-10 | Image bootc COSMIC Atomic + build quotidien | L2 | Absent |
 | LNX-11 | Mises à jour automatiques + retour arrière | L2 | Absent |
+| LNX-12 | Réglage des mises à jour : automatiques / proposées (notification, l'utilisateur accepte) / manuelles | L2 | Absent |
 | LNX-20 | Fond parallax layer-shell | L3 | Absent |
 | LNX-21 | Découpe en couches MiDaS (ONNX) | L3 | Absent |
 | LNX-30 | Lanceur d'apps | L4 | Absent |
 | LNX-31 | Widgets affichés + appels d'API | L4 | Absent |
+| LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Absent |
 | LNX-40 | Moteur de Screen States | L5 | Absent |
 | LNX-50 | ISO installable | L6 | Absent |
