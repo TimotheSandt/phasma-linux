@@ -5,7 +5,7 @@
 | LNX-01 | Widgets JSON au format Android (lecture + validation) | L1 | Fait |
 | LNX-02 | Extraction JSONPath (même sous-ensemble qu'Android) | L1 | Fait |
 | LNX-03 | Conditions de déclenchement (`eq`, `gt`, `lt`, `contains`) | L1 | Fait |
-| LNX-04 | CI : format, clippy, tests | L1 | Partiel (écrite, pas encore exécutée sur GitHub) |
+| LNX-04 | CI : format, clippy, tests | L1 | Fait |
 | LNX-10 | Image bootc COSMIC Atomic + build quotidien | L2 | Absent |
 | LNX-11 | Mises à jour automatiques + retour arrière | L2 | Absent |
 | LNX-12 | Réglage des mises à jour : automatiques / proposées (notification, l'utilisateur accepte) / manuelles | L2 | Absent |
