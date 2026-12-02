@@ -10,15 +10,23 @@ on:
     paths: ["image/**", "crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/image.yml"]
   workflow_dispatch:
 
-concurrency:
-  group: image-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/phasma-linux
 
 jobs:
   build:
+    # Un `schedule` ne tourne que sur la branche par défaut (main) : le build quotidien
+    # construit donc lui-même les deux canaux, main (latest) et dev (dev).
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ github.event_name == 'schedule' && fromJSON('["main","dev"]') || fromJSON('[""]') }}
+    # Au niveau du job pour connaître la branche de la matrice : les builds quotidiens de
+    # main et dev ne s'annulent pas entre eux.
+    concurrency:
+      group: image-${{ github.ref }}-${{ matrix.ref || 'courant' }}
+      # Une nouvelle poussée annule seulement un build de PR, jamais une publication en cours.
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -28,6 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ matrix.ref }}
 
       - name: Libérer de la place disque
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -39,14 +48,18 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ matrix.ref }}
         run: |
           set -eu
           image="${IMAGE,,}"
-          # GITHUB_REF complet : un tag nommé « main » ou « dev » ne doit pas publier.
-          case "${GITHUB_REF}" in
+          # Build quotidien : la branche vient de la matrice. Sinon, GITHUB_REF complet : un
+          # tag nommé « main » ou « dev » ne doit pas publier.
+          ref="${GITHUB_REF}"
+          if [ -n "${BRANCH}" ]; then ref="refs/heads/${BRANCH}"; fi
+          case "${ref}" in
             refs/heads/main) channel=latest ;;
             refs/heads/dev) channel=dev ;;
-            *) echo "${GITHUB_REF} : pas de publication"; exit 0 ;;
+            *) echo "${ref} : pas de publication"; exit 0 ;;
           esac
           echo "$TOKEN" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
           stamp="$(date -u +%Y%m%d)"
