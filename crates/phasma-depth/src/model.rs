@@ -83,8 +83,12 @@ pub fn ensure_model() -> Result<PathBuf, ModelError> {
         return Ok(path);
     }
     std::fs::create_dir_all(&dir).map_err(io(&dir))?;
-    let partial = dir.join(format!("{MODEL_FILE}.part"));
-    download(MODEL_URL, &partial)?;
+    // Nom propre à ce processus : deux lancements simultanés n'écrivent pas dans le même fichier.
+    let partial = dir.join(format!("{MODEL_FILE}.{}.part", std::process::id()));
+    if let Err(e) = download(MODEL_URL, &partial) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(e);
+    }
     install_verified(&partial, &path, MODEL_SHA256)?;
     Ok(path)
 }
