@@ -1,7 +1,7 @@
 # Manques connus — PHASMA Linux
 
 - **G-01** — Pas encore de lanceur ni de widgets à l'écran (L4) : seul le fond parallax (`phasma-shell wallpaper`) est graphique.
-- **G-02** — Image publiée sur GHCR (canal `dev`, voir STATUS) mais jamais démarrée. Le paquet est encore privé : à passer en **public** (voir `image/README.md`), sinon `bootc switch` et les mises à jour échouent hors de GitHub. Canal `latest` publié seulement après la fusion de L2 dans `main`. Démarrage réel (`bootc switch`) non testé.
+- **G-02** — Image publiée sur GHCR (`latest` depuis `main`, `dev` depuis `dev`) et publique : vérifié le 2026-12-02, le manifeste se télécharge avec un jeton anonyme (HTTP 200). Démarrage réel (`bootc switch`) jamais testé : il faut une machine Fedora Atomic ou l'ISO de L6.
 - **G-06** — Mises à jour non vérifiées sur un vrai système : format exact de `bootc status --format=json` (`cachedUpdate`) à confirmer ; notification (`notify-send --action`) et `pkexec` à tester sous COSMIC. Démo manuelle : `sudo phasma-update set-mode prompt`, `sudo systemctl start phasma-update.service`, la notification doit apparaître si une image plus récente existe. Si la première notification n'a jamais été vue (aucune session ouverte), le marqueur déjà écrit empêche de la redéclencher jusqu'à l'image suivante ou au redémarrage : à revoir si c'est gênant.
 - **G-13** — Build quotidien de l'image : le déclencheur `schedule` de GitHub ne tourne que depuis `main`. Il construit les canaux `latest` (main) et `dev` (matrice), mais seulement une fois `image.yml` présent sur `main`, c'est-à-dire après la fusion de L2 dans `main`. Jamais encore exécuté.
 - **G-07** — Image non signée (cosign) : `bootc switch` ne vérifie pas encore la signature.
