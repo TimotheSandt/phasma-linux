@@ -60,6 +60,20 @@ pub fn widget_due(
     now - last >= wait
 }
 
+/// Page montrée par un autre écran après l'ajout d'une page à l'index `inserted` : les pages
+/// suivantes glissent d'un cran, l'écran garde la même page.
+pub fn page_after_insert(page: usize, inserted: usize) -> usize {
+    if page >= inserted { page + 1 } else { page }
+}
+
+/// Page montrée par un écran après le retrait de la page `removed` (il en reste `remaining`) :
+/// les pages suivantes reculent d'un cran ; l'écran qui montrait la page retirée passe à la
+/// suivante, ou à la précédente si c'était la dernière.
+pub fn page_after_remove(page: usize, removed: usize, remaining: usize) -> usize {
+    let page = if page > removed { page - 1 } else { page };
+    page.min(remaining.saturating_sub(1))
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
@@ -97,6 +111,20 @@ mod tests {
         // Après un échec, nouvel essai au bout d'une minute.
         assert!(widget_due(Some(0.0), true, false, 900.0, 60.0));
         assert!(!widget_due(Some(0.0), true, false, 900.0, 59.0));
+    }
+
+    #[test]
+    fn screens_keep_their_page_when_pages_change() {
+        // Trois pages, un écran sur la page 2 (index 1) ; ajout d'une page après la page 1.
+        assert_eq!(page_after_insert(1, 1), 2);
+        assert_eq!(page_after_insert(0, 1), 0);
+        // Retrait de la page 1 (index 0) : l'écran sur l'index 2 passe à 1.
+        assert_eq!(page_after_remove(2, 0, 2), 1);
+        // Retrait de la page montrée : la suivante prend sa place…
+        assert_eq!(page_after_remove(1, 1, 2), 1);
+        // … ou la précédente si c'était la dernière.
+        assert_eq!(page_after_remove(2, 2, 2), 1);
+        assert_eq!(page_after_remove(0, 0, 1), 0);
     }
 
     #[test]

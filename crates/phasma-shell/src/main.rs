@@ -498,8 +498,11 @@ fn home() -> Result<(), String> {
         let f = save_file
             .as_deref()
             .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
-        if keep_invalid.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        // Le drapeau n'est levé qu'après un renommage réussi : sinon, le prochain essai
+        // garde encore le fichier invalide avant d'écrire.
+        if keep_invalid.load(std::sync::atomic::Ordering::SeqCst) {
             pages_file::keep_invalid(f)?;
+            keep_invalid.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         pages_file::save(f, pages)?;
         if let Ok(mut l) = save_last.lock() {

@@ -133,3 +133,19 @@ assert pages[0]["apps"] == ["temoin-b"], pages
 assert pages[1]["apps"] == ["temoin-b", "temoin-a"], pages
 PY
 echo "OK « Modifier » : Témoin a déplacé vers la page 2, enregistré"
+
+# 6. « + Page » ajoute une page après la page courante, « Retirer la page » la retire.
+echo "600 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/page-ajoutee.png"
+python3 - "$pages_file" <<'PY' || { echo "KO « + Page »"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], [], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK « + Page » : page vide ajoutée en 2e position, enregistrée"
+echo "731 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO « Retirer la page »"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK « Retirer la page » : la page vide est retirée"

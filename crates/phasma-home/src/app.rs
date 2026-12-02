@@ -122,9 +122,31 @@ impl HomeApp {
         self.tiles.keys().map(String::as_str).collect()
     }
 
-    /// Après une modification des pages : enregistre, ou affiche pourquoi c'est refusé.
-    fn saved(&mut self, change: Result<(), String>) {
-        self.error = change.and_then(|()| (self.save)(&self.home)).err();
+    fn page_of(&self, id: SurfaceId) -> Option<usize> {
+        self.surfaces.get(&id).map(|s| s.page)
+    }
+
+    /// Modifie les pages puis les enregistre. Refus ou échec de l'enregistrement : rien ne
+    /// change (l'écran reste identique au fichier) et la raison s'affiche. Renvoie la réussite.
+    fn change(
+        &mut self,
+        f: impl FnOnce(&mut Home) -> Result<(), phasma_core::pages::PageError>,
+    ) -> bool {
+        let mut next = self.home.clone();
+        let result = f(&mut next)
+            .map_err(|e| e.to_string())
+            .and_then(|()| (self.save)(&next));
+        match result {
+            Ok(()) => {
+                self.home = next;
+                self.error = None;
+                true
+            }
+            Err(e) => {
+                self.error = Some(format!("Modification non enregistrée : {e}"));
+                false
+            }
+        }
     }
 
     /// Lance l'appel des widgets posés sur une page et arrivés à échéance (hors de l'interface).
@@ -475,58 +497,44 @@ impl cosmic::Application for HomeApp {
                 }
             }
             Message::AddApp(id, app) => {
-                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
-                    let r = self.home.add_app(page, &app, None);
-                    self.saved(r.map_err(|e| e.to_string()));
+                if let Some(page) = self.page_of(id) {
+                    self.change(|h| h.add_app(page, &app, None));
                 }
             }
             Message::RemoveApp(id, app) => {
-                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
-                    let r = self.home.remove_app(page, &app);
-                    self.saved(r.map_err(|e| e.to_string()));
+                if let Some(page) = self.page_of(id) {
+                    self.change(|h| h.remove_app(page, &app));
                 }
             }
             Message::MoveApp(id, app, forward) => {
-                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
+                if let Some(page) = self.page_of(id) {
                     let to = self.home.neighbour(page, forward);
                     if to != page {
-                        let r = self.home.move_app(page, &app, to, None);
-                        self.saved(r.map_err(|e| e.to_string()));
+                        self.change(|h| h.move_app(page, &app, to, None));
                     }
                 }
             }
             Message::AddPage(id) => {
-                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
-                    match self.home.add_page(Some(page)) {
-                        Ok(new) => {
-                            // Les autres écrans gardent la même page (les index ont glissé).
-                            for (sid, s) in &mut self.surfaces {
-                                if *sid == id {
-                                    s.page = new;
-                                } else if s.page >= new {
-                                    s.page += 1;
-                                }
-                            }
-                            self.saved(Ok(()));
-                        }
-                        Err(e) => self.error = Some(e.to_string()),
+                if let Some(page) = self.page_of(id)
+                    && self.change(|h| h.add_page(Some(page)).map(|_| ()))
+                {
+                    let new = page + 1;
+                    for (sid, s) in &mut self.surfaces {
+                        s.page = if *sid == id {
+                            new
+                        } else {
+                            model::page_after_insert(s.page, new)
+                        };
                     }
                 }
             }
             Message::RemovePage(id) => {
-                if let Some(page) = self.surfaces.get(&id).map(|s| s.page) {
-                    match self.home.remove_page(page) {
-                        Ok(()) => {
-                            let last = self.home.pages.len().saturating_sub(1);
-                            for s in self.surfaces.values_mut() {
-                                if s.page > page {
-                                    s.page -= 1;
-                                }
-                                s.page = s.page.min(last);
-                            }
-                            self.saved(Ok(()));
-                        }
-                        Err(e) => self.error = Some(e.to_string()),
+                if let Some(page) = self.page_of(id)
+                    && self.change(|h| h.remove_page(page))
+                {
+                    let remaining = self.home.pages.len();
+                    for s in self.surfaces.values_mut() {
+                        s.page = model::page_after_remove(s.page, page, remaining);
                     }
                 }
             }
