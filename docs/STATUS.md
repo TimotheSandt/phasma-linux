@@ -23,6 +23,6 @@ Commandes vérifiées le 2026-12-02 (Rust 1.97) : `cargo fmt --check`, `cargo cl
 
 Le travail continue sur le pop-os de Timothe (vrai bureau COSMIC). État des branches :
 - `main` : L1 (`v0.1.0`) et L2 (`v0.2.0`, PR #19 fusionnée par Timothe). Image `ghcr.io/timothesandt/phasma-linux` (`latest` et `dev`) téléchargeable sans identifiant : le manifeste répond 200 avec un jeton anonyme, le paquet est donc public.
-- `milestone/L3` : fond parallax vu sur COSMIC (LNX-20), échelle fractionnaire ajoutée. PR `milestone/L3` → `dev` à ouvrir maintenant que #19 est fusionnée.
+- `milestone/L3` : jalon terminé côté code (fond vu sur COSMIC, échelle fractionnaire, docs de fin de jalon). Il part vers `dev` par PR, puis vers `main` (v0.3.0) quand Timothe le décide. Le parallax à la souris sur COSMIC n'arrive qu'avec la page d'accueil de L4 (G-10).
 - Ensuite : L4 (lanceur, pages, widgets), dont la page d'accueil qui recevra la souris à la place des icônes de cosmic-files (G-10).
 - Points de revue reportés : G-14.
