@@ -38,4 +38,10 @@ RUN set -eux; \
     systemctl --global enable phasma-update-notify.path phasma-update-notify.service; \
     # Fond parallax : une image de fond doit être trouvée sans réglage de l'utilisateur.
     phasma-shell wallpaper-config; \
+    # Bureau : la page d'accueil PHASMA prend la place des icônes de cosmic-files (Q-04).
+    # cosmic-session lance « cosmic-files-applet » ; ce nom pointe vers notre script, qui peut
+    # encore lancer l'original (gardé dans /usr/libexec/phasma).
+    test -x /usr/bin/cosmic-files-applet; \
+    mv /usr/bin/cosmic-files-applet /usr/libexec/phasma/cosmic-files-applet; \
+    ln -s /usr/libexec/phasma/bureau /usr/bin/cosmic-files-applet; \
     bootc container lint

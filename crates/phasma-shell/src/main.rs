@@ -3,6 +3,7 @@
 
 mod cache;
 mod catalog;
+mod file_manager;
 mod pages_file;
 mod settings;
 
@@ -491,6 +492,8 @@ fn home() -> Result<(), String> {
     });
     let pointer_socket =
         phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
+    let _file_manager = file_manager::serve();
     phasma_home::run(phasma_home::Flags {
         home: pages,
         tiles,
