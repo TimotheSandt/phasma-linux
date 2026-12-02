@@ -335,7 +335,8 @@ fn split_exec(exec: &str) -> Result<Vec<String>, AppError> {
 
 /// Garde la première entrée de chaque identifiant (les dossiers sont donnés du plus prioritaire
 /// au moins prioritaire, comme `XDG_DATA_HOME` puis `XDG_DATA_DIRS`), puis trie par nom.
-/// Une entrée cachée (`Hidden=true`) masque aussi les suivantes du même identifiant.
+/// Une entrée cachée (`Hidden=true`) masque aussi les suivantes du même identifiant. Un fichier
+/// illisible n'arrive pas ici : il ne masque donc pas une copie valide moins prioritaire.
 pub fn merge(entries: impl IntoIterator<Item = DesktopEntry>, desktops: &str) -> Vec<DesktopEntry> {
     let mut seen = std::collections::HashSet::new();
     let mut out: Vec<DesktopEntry> = entries
