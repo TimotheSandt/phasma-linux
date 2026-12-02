@@ -15,7 +15,8 @@
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json [reponse.json]
+cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
+cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json   # 2e argument facultatif : une réponse d'API, affiche les valeurs lues
 ```
 
 ## Règles Git (méthode de Timothe, identiques au repo Android)

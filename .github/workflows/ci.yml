@@ -25,4 +25,4 @@ jobs:
       - name: Tests
         run: cargo test --workspace
       - name: Démo CLI
-        run: cargo run -q -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
+        run: cargo run -q -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json
