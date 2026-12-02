@@ -2,7 +2,11 @@
 //! (`wallpaper`). Le lanceur et les widgets arrivent au jalon L4 (voir docs/MILESTONES.md).
 
 mod cache;
+mod catalog;
+mod file_manager;
+mod pages_file;
 mod settings;
+mod widgets_store;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -32,7 +36,27 @@ const USAGE: &str = "Usage :
   phasma-shell wallpaper-config
       Affiche les réglages du fond réellement utilisés et d'où ils viennent.
   phasma-shell model
-      Télécharge le modèle MiDaS s'il manque et affiche son chemin.";
+      Télécharge le modèle MiDaS s'il manque et affiche son chemin.
+  phasma-shell home
+      Affiche la page d'accueil sur chaque écran (apps de la page, points des pages) et
+      transmet la souris au fond parallax. Molette ou points : changer de page.
+  phasma-shell apps [texte]
+      Liste les apps installées (identifiant puis nom), filtrées par un texte.
+  phasma-shell launch <app>
+      Lance une app par son identifiant (voir apps).
+  phasma-shell pages
+      Affiche les pages d'accueil et leurs apps (~/.config/phasma/pages.toml).
+  phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
+  phasma-shell pages new [après-page] | delete <page> | home <page>
+  phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
+      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
+  phasma-shell widget-add <widget.json> [--reseau-local]
+      Installe un widget (format Android) dans ~/.config/phasma/widgets. --reseau-local
+      l'autorise à appeler la machine ou le réseau local (refusé sinon).
+  phasma-shell widgets
+      Liste les widgets installés.
+  phasma-shell widget-test <widget>
+      Appelle l'API d'un widget installé et affiche ses valeurs.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -72,6 +96,14 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        ["apps", filter @ ..] if filter.len() <= 1 => report(list_apps(filter.first().copied())),
+        ["launch", app] => report(launch(app)),
+        ["home"] => report(home()),
+        ["pages", rest @ ..] => report(pages(rest)),
+        ["widget-add", file] => report(widget_add(file, false)),
+        ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
+        ["widgets"] => report(list_widgets()),
+        ["widget-test", id] => report(widget_test(id)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -266,7 +298,10 @@ fn wallpaper(a: &DepthArgs) -> Result<(), String> {
         image.width(),
         image.height()
     );
-    phasma_wallpaper::run(layers, ParallaxConfig::default()).map_err(|e| e.to_string())
+    let socket =
+        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    phasma_wallpaper::run(layers, ParallaxConfig::default(), socket.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 /// Profondeur depuis le cache si possible, sinon calculée avec MiDaS puis mise en cache.
@@ -386,6 +421,330 @@ fn wallpaper_set(a: &DepthArgs) -> Result<(), String> {
     println!("OK fond choisi : {}", args.image.display());
     println!("  réglages : {}", file.display());
     println!("Il s'affichera à la prochaine ouverture de session (ou : phasma-shell wallpaper).");
+    Ok(())
+}
+
+fn list_apps(filter: Option<&str>) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    for p in &catalog.problems {
+        eprintln!("attention : {p}");
+    }
+    let filter = filter.map(str::to_lowercase);
+    let mut shown = 0;
+    for app in &catalog.apps {
+        let e = &app.entry;
+        if filter
+            .as_ref()
+            .is_some_and(|f| !e.search_text().contains(f) && !e.id.to_lowercase().contains(f))
+        {
+            continue;
+        }
+        println!("{}\t{}", e.id, e.name);
+        shown += 1;
+    }
+    println!("{shown} app(s) sur {}", catalog.apps.len());
+    Ok(())
+}
+
+fn launch(id: &str) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    let app = catalog
+        .get(id)
+        .ok_or_else(|| format!("app « {id} » introuvable (voir phasma-shell apps)"))?;
+    catalog::launch(app)?;
+    println!("OK {} lancée", app.entry.name);
+    Ok(())
+}
+
+fn home() -> Result<(), String> {
+    use std::sync::{Arc, Mutex};
+    let catalog = catalog::scan_session();
+    let file = pages_file::session_file();
+    let (pages, warning) = pages_file::load(file.as_deref(), catalog.ids());
+    let invalid_at_start = warning.is_some();
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    let tiles = catalog
+        .apps
+        .iter()
+        .map(|a| {
+            let e = &a.entry;
+            let tile = phasma_home::Tile {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                icon: e.icon.clone(),
+            };
+            (e.id.clone(), tile)
+        })
+        .collect();
+    let apps = Arc::new(catalog);
+    let launch_apps = Arc::clone(&apps);
+    let launch: phasma_home::LaunchFn = Arc::new(move |id: &str| {
+        let app = launch_apps
+            .get(id)
+            .ok_or_else(|| format!("app « {id} » introuvable"))?;
+        catalog::launch(app)
+    });
+    // Relecture quand le fichier change (édité à la main ou par `phasma-shell pages`).
+    let modified = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+    let last = Arc::new(Mutex::new(file.as_deref().and_then(modified)));
+    // Modifications faites à la souris dans l'accueil : écrites dans le même fichier, dont la
+    // date est retenue pour ne pas le relire aussitôt.
+    let (save_file, save_last) = (file.clone(), Arc::clone(&last));
+    // Fichier invalide au démarrage : gardé sous `.invalide` avant la première écriture.
+    let keep_invalid = std::sync::atomic::AtomicBool::new(invalid_at_start);
+    let save: phasma_home::SaveFn = Arc::new(move |pages: &phasma_core::pages::Home| {
+        let f = save_file
+            .as_deref()
+            .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+        // Le drapeau n'est levé qu'après un renommage réussi : sinon, le prochain essai
+        // garde encore le fichier invalide avant d'écrire.
+        if keep_invalid.load(std::sync::atomic::Ordering::SeqCst) {
+            pages_file::keep_invalid(f)?;
+            keep_invalid.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pages_file::save(f, pages)?;
+        if let Ok(mut l) = save_last.lock() {
+            *l = modified(f);
+        }
+        Ok(())
+    });
+    let reload_apps = Arc::clone(&apps);
+    let reload: phasma_home::ReloadFn = Arc::new(move || {
+        let f = file.as_deref()?;
+        let now = modified(f);
+        let mut last = last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        let (pages, warning) = pages_file::load(Some(f), reload_apps.ids());
+        if let Some(w) = warning {
+            eprintln!("attention : {w}");
+        }
+        Some(pages)
+    });
+    let pointer_socket =
+        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    // Widgets installés ; un widget illisible est signalé et ignoré.
+    let (widget_defs, perms) = installed_widgets().unwrap_or_default();
+    let widgets = widget_defs
+        .values()
+        .map(|w| {
+            let card = phasma_home::WidgetCard {
+                id: w.id.clone(),
+                label: w.label.clone(),
+                interval: std::time::Duration::from_secs(w.api.polling_interval_sec),
+            };
+            (w.id.clone(), card)
+        })
+        .collect();
+    let defs = Arc::new(widget_defs);
+    let fetch: phasma_home::FetchFn = Arc::new(move |id: &str| {
+        let w = defs
+            .get(id)
+            .ok_or_else(|| format!("widget « {id} » non installé"))?;
+        widgets_store::fetch_values(w, perms.allows_local(id))
+    });
+    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
+    let _file_manager = file_manager::serve();
+    phasma_home::run(phasma_home::Flags {
+        home: pages,
+        tiles,
+        launch,
+        reload,
+        save,
+        pointer_socket,
+        widgets,
+        fetch,
+    })
+}
+
+fn widgets_dir() -> Result<std::path::PathBuf, String> {
+    widgets_store::config_dir()
+        .map(|d| d.join("widgets"))
+        .ok_or_else(|| "dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)".into())
+}
+
+fn permissions_file() -> Result<std::path::PathBuf, String> {
+    widgets_store::config_dir()
+        .map(|d| d.join("widgets.toml"))
+        .ok_or_else(|| "dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)".into())
+}
+
+type Widgets = std::collections::BTreeMap<String, phasma_core::widget::WidgetDefinition>;
+
+fn installed_widgets() -> Result<(Widgets, widgets_store::Permissions), String> {
+    let (all, problems) = widgets_store::load_all(&widgets_dir()?);
+    for p in problems {
+        eprintln!("attention : {p}");
+    }
+    Ok((all, widgets_store::Permissions::load(&permissions_file()?)))
+}
+
+fn widget_add(file: &str, allow_local: bool) -> Result<(), String> {
+    let w = widgets_store::install(&widgets_dir()?, Path::new(file))?;
+    let pfile = permissions_file()?;
+    let mut perms = widgets_store::Permissions::load(&pfile);
+    let had = perms.allows_local(&w.id);
+    if allow_local != had {
+        perms.reseau_local.retain(|id| id != &w.id);
+        if allow_local {
+            perms.reseau_local.push(w.id.clone());
+        }
+        perms.save(&pfile)?;
+    }
+    println!("OK widget {} ({}) installé", w.id, w.label);
+    if allow_local {
+        println!("  autorisé à appeler le réseau local");
+    }
+    println!(
+        "Pour l'afficher : phasma-shell pages widget <page> {}",
+        w.id
+    );
+    Ok(())
+}
+
+fn list_widgets() -> Result<(), String> {
+    let (all, perms) = installed_widgets()?;
+    for (id, w) in &all {
+        let local = if perms.allows_local(id) {
+            " [réseau local autorisé]"
+        } else {
+            ""
+        };
+        println!(
+            "{id}\t{} (toutes les {} s){local}",
+            w.label, w.api.polling_interval_sec
+        );
+    }
+    println!("{} widget(s)", all.len());
+    Ok(())
+}
+
+fn widget_test(id: &str) -> Result<(), String> {
+    let (all, perms) = installed_widgets()?;
+    let w = all
+        .get(id)
+        .ok_or_else(|| format!("widget « {id} » non installé (voir phasma-shell widgets)"))?;
+    let values = widgets_store::fetch_values(w, perms.allows_local(id))?;
+    println!("OK {} ({})", w.id, w.label);
+    for (label, value) in values {
+        println!("  {label} = {value}");
+    }
+    Ok(())
+}
+
+/// Numéro de page donné par l'utilisateur (1 = première) → index.
+fn page_index(n: &str) -> Result<usize, String> {
+    match n.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n - 1),
+        _ => Err(format!("numéro de page invalide : {n} (1 = première page)")),
+    }
+}
+
+fn pages(args: &[&str]) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    let file = pages_file::session_file();
+    let (mut home, warning) = pages_file::load(file.as_deref(), catalog.ids());
+    if let Some(w) = &warning {
+        eprintln!("attention : {w}");
+    }
+    let known = |app: &str| -> Result<(), String> {
+        catalog
+            .get(app)
+            .map(|_| ())
+            .ok_or_else(|| format!("app « {app} » introuvable (voir phasma-shell apps)"))
+    };
+    let e = |e: phasma_core::pages::PageError| e.to_string();
+    let changed = match args {
+        [] => false,
+        ["add", page, app] => {
+            known(app)?;
+            home.add_app(page_index(page)?, app, None).map_err(e)?;
+            true
+        }
+        ["remove", page, app] => {
+            home.remove_app(page_index(page)?, app).map_err(e)?;
+            true
+        }
+        ["move", from, app, to] => {
+            home.move_app(page_index(from)?, app, page_index(to)?, None)
+                .map_err(e)?;
+            true
+        }
+        ["new"] => {
+            home.add_page(None).map_err(e)?;
+            true
+        }
+        ["new", after] => {
+            home.add_page(Some(page_index(after)?)).map_err(e)?;
+            true
+        }
+        ["delete", page] => {
+            home.remove_page(page_index(page)?).map_err(e)?;
+            true
+        }
+        ["widget", page, w] => {
+            let (installed, _) = installed_widgets()?;
+            if !installed.contains_key(*w) {
+                return Err(format!(
+                    "widget « {w} » non installé (voir phasma-shell widgets)"
+                ));
+            }
+            home.add_widget(page_index(page)?, w).map_err(e)?;
+            true
+        }
+        ["unwidget", page, w] => {
+            home.remove_widget(page_index(page)?, w).map_err(e)?;
+            true
+        }
+        ["home", page] => {
+            let i = page_index(page)?;
+            if i >= home.pages.len() {
+                return Err(phasma_core::pages::PageError::NoPage(i).to_string());
+            }
+            home.home = i;
+            true
+        }
+        _ => return Err(USAGE.into()),
+    };
+    if changed {
+        let file = file.ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+        if warning.is_some()
+            && let Some(kept) = pages_file::keep_invalid(&file)?
+        {
+            println!("Ancien fichier invalide gardé : {}", kept.display());
+        }
+        pages_file::save(&file, &home)?;
+        println!("OK pages enregistrées : {}", file.display());
+    }
+    let installed: std::collections::HashSet<&str> = catalog.ids().collect();
+    for (i, page) in home.pages.iter().enumerate() {
+        let star = if i == home.home { " (accueil)" } else { "" };
+        let name = page
+            .name
+            .as_deref()
+            .map(|n| format!(" « {n} »"))
+            .unwrap_or_default();
+        println!("Page {}{name}{star}", i + 1);
+        let visible = home.visible_apps(i, &installed);
+        if visible.is_empty() {
+            println!("  (vide)");
+        }
+        for id in visible {
+            let name = catalog.get(id).map_or(id, |a| a.entry.name.as_str());
+            println!("  {name} [{id}]");
+        }
+        for w in &page.widgets {
+            println!("  widget : {w}");
+        }
+        let missing = page.apps.len() - home.visible_apps(i, &installed).len();
+        if missing > 0 {
+            println!("  + {missing} app(s) non installée(s), gardée(s) dans le fichier");
+        }
+    }
     Ok(())
 }
 

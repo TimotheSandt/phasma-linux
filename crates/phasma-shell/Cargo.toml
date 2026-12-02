@@ -15,9 +15,14 @@ path = "src/main.rs"
 phasma-core.workspace = true
 phasma-depth = { workspace = true, features = ["download"] }
 phasma-wallpaper = { path = "../phasma-wallpaper" }
+phasma-home = { path = "../phasma-home" }
+phasma-net = { path = "../phasma-net" }
 image.workspace = true
 serde.workspace = true
 toml = "0.9"
+url = "2"
+# Service org.freedesktop.FileManager1 repris par l'accueil (même version que libcosmic).
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [lints]
 workspace = true

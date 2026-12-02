@@ -31,9 +31,17 @@ pub enum WallpaperError {
 
 /// Affiche `layers` (du fond au premier plan) en fond d'écran jusqu'à ce que le compositeur
 /// ferme la surface. Bloquant.
-pub fn run(layers: Vec<RgbaImage>, config: ParallaxConfig) -> Result<(), WallpaperError> {
+///
+/// `pointer_socket` : socket où la page d'accueil envoie la position du pointeur
+/// (`phasma_core::pointer`). Sous COSMIC, c'est la seule source du pointeur : la couche des
+/// icônes ou de l'accueil, posée au-dessus du fond, reçoit la souris à sa place.
+pub fn run(
+    layers: Vec<RgbaImage>,
+    config: ParallaxConfig,
+    pointer_socket: Option<&std::path::Path>,
+) -> Result<(), WallpaperError> {
     if layers.is_empty() {
         return Err(WallpaperError::NoLayers);
     }
-    app::run(layers, config)
+    app::run(layers, config, pointer_socket)
 }

@@ -5,6 +5,8 @@
 - `crates/phasma-update` : réglage des mises à jour de la distribution (auto / proposée / manuelle).
 - `crates/phasma-depth` : fond parallax (profondeur MiDaS ONNX via tract, découpe en couches, calcul des décalages). Le modèle (66,8 Mo) n'est **jamais** versionné : `phasma-shell model` le télécharge dans `~/.cache/phasma/models` (SHA-256 vérifié).
 - `crates/phasma-wallpaper` : le fond à l'écran (layer-shell + wgpu). Test sans écran : `scripts/test-fond-sway.sh` (paquets `sway grim mesa-vulkan-drivers`).
+- `crates/phasma-net` : appels d'API des widgets (réseau local refusé sans accord, pas de redirection, aucun secret dans les messages).
+- `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3`).
 - `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler
@@ -13,7 +15,7 @@
 3. `docs/ARCHITECTURE.md` (crates, couches, choix de la base de distro).
 4. `docs/VISION.md`. Contexte historique : docs « Desktop v1.0 » (concept CustomShell, Tauri) dans les fichiers du projet Claude, `knowledge/`. Ils ne font **pas** foi quand ils contredisent `docs/ARCHITECTURE.md`.
 
-## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable ; minimum 1.91 à cause de tract)
+## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable ; minimum 1.93 à cause de libcosmic)
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -25,8 +27,13 @@ cargo run -p phasma-update -- --dry-run scheduled   # montre ce que ferait le mi
 PHASMA_MIDAS_MODEL=/chemin/model-small.onnx cargo test -p phasma-depth real_model   # test avec le vrai modèle
 cargo run --release -p phasma-shell -- depth crates/phasma-depth/tests/fixtures/scene.png --model /chemin/model-small.onnx --out /tmp/couches
 cargo run --release -p phasma-shell -- wallpaper photo.jpg   # fond parallax (bureau Wayland ; télécharge le modèle au premier lancement)
+cargo run -p phasma-shell -- apps cosmic   # apps installées (identifiant, nom), filtrées
+cargo run -p phasma-shell -- pages add 2 com.system76.CosmicTerm && cargo run -p phasma-shell -- pages   # pages d'accueil (~/.config/phasma/pages.toml)
+cargo run --release -p phasma-shell -- home   # page d'accueil (bureau Wayland), à lancer avec le fond
+cargo run -p phasma-shell -- widget-add crates/phasma-core/tests/fixtures/widget-exemple.json && cargo run -p phasma-shell -- widget-test meteo-paris && cargo run -p phasma-shell -- pages widget 1 meteo-paris   # widget (réseau)
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
+scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond
 podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
 ```
 
