@@ -6,6 +6,7 @@ mod catalog;
 mod file_manager;
 mod pages_file;
 mod settings;
+mod widgets_store;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,7 +48,15 @@ const USAGE: &str = "Usage :
       Affiche les pages d'accueil et leurs apps (~/.config/phasma/pages.toml).
   phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
   phasma-shell pages new [après-page] | delete <page> | home <page>
-      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps.";
+  phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
+      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
+  phasma-shell widget-add <widget.json> [--reseau-local]
+      Installe un widget (format Android) dans ~/.config/phasma/widgets. --reseau-local
+      l'autorise à appeler la machine ou le réseau local (refusé sinon).
+  phasma-shell widgets
+      Liste les widgets installés.
+  phasma-shell widget-test <widget>
+      Appelle l'API d'un widget installé et affiche ses valeurs.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -91,6 +100,10 @@ fn main() -> ExitCode {
         ["launch", app] => report(launch(app)),
         ["home"] => report(home()),
         ["pages", rest @ ..] => report(pages(rest)),
+        ["widget-add", file] => report(widget_add(file, false)),
+        ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
+        ["widgets"] => report(list_widgets()),
+        ["widget-test", id] => report(widget_test(id)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -492,6 +505,26 @@ fn home() -> Result<(), String> {
     });
     let pointer_socket =
         phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    // Widgets installés ; un widget illisible est signalé et ignoré.
+    let (widget_defs, perms) = installed_widgets().unwrap_or_default();
+    let widgets = widget_defs
+        .values()
+        .map(|w| {
+            let card = phasma_home::WidgetCard {
+                id: w.id.clone(),
+                label: w.label.clone(),
+                interval: std::time::Duration::from_secs(w.api.polling_interval_sec),
+            };
+            (w.id.clone(), card)
+        })
+        .collect();
+    let defs = Arc::new(widget_defs);
+    let fetch: phasma_home::FetchFn = Arc::new(move |id: &str| {
+        let w = defs
+            .get(id)
+            .ok_or_else(|| format!("widget « {id} » non installé"))?;
+        widgets_store::fetch_values(w, perms.allows_local(id))
+    });
     // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
     let _file_manager = file_manager::serve();
     phasma_home::run(phasma_home::Flags {
@@ -500,7 +533,84 @@ fn home() -> Result<(), String> {
         launch,
         reload,
         pointer_socket,
+        widgets,
+        fetch,
     })
+}
+
+fn widgets_dir() -> Result<std::path::PathBuf, String> {
+    widgets_store::config_dir()
+        .map(|d| d.join("widgets"))
+        .ok_or_else(|| "dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)".into())
+}
+
+fn permissions_file() -> Result<std::path::PathBuf, String> {
+    widgets_store::config_dir()
+        .map(|d| d.join("widgets.toml"))
+        .ok_or_else(|| "dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)".into())
+}
+
+type Widgets = std::collections::BTreeMap<String, phasma_core::widget::WidgetDefinition>;
+
+fn installed_widgets() -> Result<(Widgets, widgets_store::Permissions), String> {
+    let (all, problems) = widgets_store::load_all(&widgets_dir()?);
+    for p in problems {
+        eprintln!("attention : {p}");
+    }
+    Ok((all, widgets_store::Permissions::load(&permissions_file()?)))
+}
+
+fn widget_add(file: &str, allow_local: bool) -> Result<(), String> {
+    let w = widgets_store::install(&widgets_dir()?, Path::new(file))?;
+    let pfile = permissions_file()?;
+    let mut perms = widgets_store::Permissions::load(&pfile);
+    let had = perms.allows_local(&w.id);
+    if allow_local != had {
+        perms.reseau_local.retain(|id| id != &w.id);
+        if allow_local {
+            perms.reseau_local.push(w.id.clone());
+        }
+        perms.save(&pfile)?;
+    }
+    println!("OK widget {} ({}) installé", w.id, w.label);
+    if allow_local {
+        println!("  autorisé à appeler le réseau local");
+    }
+    println!(
+        "Pour l'afficher : phasma-shell pages widget <page> {}",
+        w.id
+    );
+    Ok(())
+}
+
+fn list_widgets() -> Result<(), String> {
+    let (all, perms) = installed_widgets()?;
+    for (id, w) in &all {
+        let local = if perms.allows_local(id) {
+            " [réseau local autorisé]"
+        } else {
+            ""
+        };
+        println!(
+            "{id}\t{} (toutes les {} s){local}",
+            w.label, w.api.polling_interval_sec
+        );
+    }
+    println!("{} widget(s)", all.len());
+    Ok(())
+}
+
+fn widget_test(id: &str) -> Result<(), String> {
+    let (all, perms) = installed_widgets()?;
+    let w = all
+        .get(id)
+        .ok_or_else(|| format!("widget « {id} » non installé (voir phasma-shell widgets)"))?;
+    let values = widgets_store::fetch_values(w, perms.allows_local(id))?;
+    println!("OK {} ({})", w.id, w.label);
+    for (label, value) in values {
+        println!("  {label} = {value}");
+    }
+    Ok(())
 }
 
 /// Numéro de page donné par l'utilisateur (1 = première) → index.
@@ -553,6 +663,20 @@ fn pages(args: &[&str]) -> Result<(), String> {
             home.remove_page(page_index(page)?).map_err(e)?;
             true
         }
+        ["widget", page, w] => {
+            let (installed, _) = installed_widgets()?;
+            if !installed.contains_key(*w) {
+                return Err(format!(
+                    "widget « {w} » non installé (voir phasma-shell widgets)"
+                ));
+            }
+            home.add_widget(page_index(page)?, w).map_err(e)?;
+            true
+        }
+        ["unwidget", page, w] => {
+            home.remove_widget(page_index(page)?, w).map_err(e)?;
+            true
+        }
         ["home", page] => {
             let i = page_index(page)?;
             if i >= home.pages.len() {
@@ -584,6 +708,9 @@ fn pages(args: &[&str]) -> Result<(), String> {
         for id in visible {
             let name = catalog.get(id).map_or(id, |a| a.entry.name.as_str());
             println!("  {name} [{id}]");
+        }
+        for w in &page.widgets {
+            println!("  widget : {w}");
         }
         let missing = page.apps.len() - home.visible_apps(i, &installed).len();
         if missing > 0 {

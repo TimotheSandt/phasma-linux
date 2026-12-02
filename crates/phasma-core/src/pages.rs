@@ -35,6 +35,10 @@ pub enum PageError {
     LastPage,
     #[error("au plus {0} pages")]
     TooManyPages(usize),
+    #[error("le widget {0} est déjà sur la page {1}")]
+    WidgetAlreadyThere(String, usize),
+    #[error("le widget {0} n'est pas sur la page {1}")]
+    WidgetNotThere(String, usize),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -45,6 +49,9 @@ pub struct Page {
     pub name: Option<String>,
     /// Identifiants des apps (voir `apps::DesktopEntry::id`), dans l'ordre d'affichage.
     pub apps: Vec<String>,
+    /// Identifiants des widgets (`widget::WidgetDefinition::id`) posés sur la page.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub widgets: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -83,7 +90,14 @@ impl Home {
         }
         Self {
             home: 0,
-            pages: vec![Page { name: None, apps }, Page::default()],
+            pages: vec![
+                Page {
+                    name: None,
+                    apps,
+                    widgets: Vec::new(),
+                },
+                Page::default(),
+            ],
         }
     }
 
@@ -100,6 +114,8 @@ impl Home {
         for page in &mut self.pages {
             let mut seen = HashSet::new();
             page.apps.retain(|a| seen.insert(a.clone()));
+            let mut seen = HashSet::new();
+            page.widgets.retain(|w| seen.insert(w.clone()));
         }
         self
     }
@@ -134,6 +150,38 @@ impl Home {
             .ok_or_else(|| PageError::NotThere(app.into(), page))?;
         p.apps.remove(i);
         Ok(())
+    }
+
+    /// Pose un widget sur une page (à la fin). Un même widget peut être sur plusieurs pages.
+    pub fn add_widget(&mut self, page: usize, widget: &str) -> Result<(), PageError> {
+        let p = self.page_mut(page)?;
+        if p.widgets.iter().any(|w| w == widget) {
+            return Err(PageError::WidgetAlreadyThere(widget.into(), page));
+        }
+        p.widgets.push(widget.to_string());
+        Ok(())
+    }
+
+    pub fn remove_widget(&mut self, page: usize, widget: &str) -> Result<(), PageError> {
+        let p = self.page_mut(page)?;
+        let i = p
+            .widgets
+            .iter()
+            .position(|w| w == widget)
+            .ok_or_else(|| PageError::WidgetNotThere(widget.into(), page))?;
+        p.widgets.remove(i);
+        Ok(())
+    }
+
+    /// Widgets montrés sur au moins une page (à rafraîchir).
+    pub fn all_widgets(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for w in self.pages.iter().flat_map(|p| &p.widgets) {
+            if !out.contains(&w.as_str()) {
+                out.push(w);
+            }
+        }
+        out
     }
 
     /// Déplace une app d'une page à l'autre (ou dans la même page, à `position`).
@@ -215,10 +263,12 @@ mod tests {
                 Page {
                     name: Some("Travail".into()),
                     apps: vec!["a".into(), "b".into()],
+                    widgets: vec![],
                 },
                 Page {
                     name: None,
                     apps: vec!["c".into()],
+                    widgets: vec![],
                 },
                 Page::default(),
             ],
@@ -315,6 +365,7 @@ mod tests {
             pages: vec![Page {
                 name: None,
                 apps: vec!["a".into(), "a".into(), "b".into()],
+                widgets: vec![],
             }],
         }
         .normalized();
@@ -326,6 +377,26 @@ mod tests {
         }
         .normalized();
         assert_eq!(empty.pages.len(), 1);
+    }
+
+    #[test]
+    fn widgets_per_page() {
+        let mut h = home3();
+        h.add_widget(0, "meteo").unwrap();
+        h.add_widget(2, "meteo").unwrap();
+        h.add_widget(2, "f1").unwrap();
+        assert_eq!(
+            h.add_widget(0, "meteo"),
+            Err(PageError::WidgetAlreadyThere("meteo".into(), 0))
+        );
+        assert_eq!(h.all_widgets(), ["meteo", "f1"]);
+        h.remove_widget(2, "meteo").unwrap();
+        assert_eq!(h.pages[2].widgets, ["f1"]);
+        assert_eq!(
+            h.remove_widget(1, "f1"),
+            Err(PageError::WidgetNotThere("f1".into(), 1))
+        );
+        assert_eq!(h.add_widget(5, "x"), Err(PageError::NoPage(5)));
     }
 
     #[test]

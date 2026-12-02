@@ -4103,6 +4103,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "phasma-net"
+version = "0.1.0"
+dependencies = [
+ "phasma-core",
+ "thiserror 2.0.21",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "phasma-shell"
 version = "0.1.0"
 dependencies = [
@@ -4110,6 +4120,7 @@ dependencies = [
  "phasma-core",
  "phasma-depth",
  "phasma-home",
+ "phasma-net",
  "phasma-wallpaper",
  "serde",
  "toml 0.9.12+spec-1.1.0",

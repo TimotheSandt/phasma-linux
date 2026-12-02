@@ -30,6 +30,19 @@ for app in a b; do
 done
 printf 'home = 0\n[[page]]\napps = ["temoin-a"]\n[[page]]\napps = ["temoin-b"]\n' \
   > "$XDG_CONFIG_HOME/phasma/pages.toml"
+
+# Un widget dont l'API est un petit serveur HTTP local (réseau local : autorisé explicitement).
+mkdir -p "$run/api"
+cp crates/phasma-core/tests/fixtures/widget-exemple-reponse.json "$run/api/meteo.json"
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$run/api" > "$out/api.log" 2>&1 &
+for _ in $(seq 50); do port=$(grep -o 'port [0-9]*' "$out/api.log" | grep -o '[0-9]*' || true); [ -n "$port" ] && break; sleep 0.1; done
+[ -n "$port" ] || { echo "KO serveur HTTP local"; cat "$out/api.log"; exit 1; }
+sed -e 's/"meteo-paris"/"meteo-test"/' -e "s#https://api.open-meteo.com[^\"]*#http://127.0.0.1:$port/meteo.json#" \
+  crates/phasma-core/tests/fixtures/widget-exemple.json > "$run/meteo-test.json"
+"$target/phasma-shell" widget-add "$run/meteo-test.json" --reseau-local
+"$target/phasma-shell" widget-test meteo-test | tee "$out/widget-test.txt"
+grep -q "Température (°C) = 7.0" "$out/widget-test.txt"
+"$target/phasma-shell" pages widget 1 meteo-test > /dev/null
 "$target/phasma-shell" pages > "$out/pages.txt"
 
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
@@ -61,6 +74,9 @@ accueil=$!
 sleep 4
 kill -0 $accueil || { echo "KO l'accueil s'est arrêté"; cat "$out/accueil.log"; exit 1; }
 grim "$out/accueil.png"
+# L'accueil a appelé l'API du widget (2e requête après celle de widget-test).
+[ "$(grep -c 'GET /meteo.json' "$out/api.log")" -ge 2 ] || { echo "KO widget jamais appelé par l'accueil"; cat "$out/accueil.log"; exit 1; }
+echo "OK widget : l'accueil a appelé son API"
 
 # 1. Le fond suit le pointeur reçu par l'accueil.
 echo "640 360" >&3; sleep 2; grim "$out/centre.png"

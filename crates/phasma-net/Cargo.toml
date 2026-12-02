@@ -1,0 +1,17 @@
+[package]
+name = "phasma-net"
+description = "Appels d'API des widgets PHASMA : délais bornés, réseau local refusé sans accord, en-têtes jamais journalisés."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+phasma-core.workspace = true
+thiserror.workspace = true
+url = "2"
+ureq = { version = "3", features = ["platform-verifier"] }
+
+[lints]
+workspace = true

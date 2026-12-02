@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/phasma-core", "crates/phasma-depth", "crates/phasma-home", "crates/phasma-shell", "crates/phasma-update", "crates/phasma-wallpaper"]
+members = ["crates/phasma-core", "crates/phasma-depth", "crates/phasma-home", "crates/phasma-net", "crates/phasma-shell", "crates/phasma-update", "crates/phasma-wallpaper"]
 
 [workspace.package]
 version = "0.1.0"

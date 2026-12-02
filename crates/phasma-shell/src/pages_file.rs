@@ -89,10 +89,12 @@ mod tests {
                 Page {
                     name: Some("Travail".into()),
                     apps: vec!["org.mozilla.firefox".into()],
+                    widgets: vec![],
                 },
                 Page {
                     name: None,
                     apps: vec!["com.system76.CosmicTerm".into(), "gimp".into()],
+                    widgets: vec![],
                 },
             ],
         };

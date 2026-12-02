@@ -16,6 +16,7 @@ phasma-core.workspace = true
 phasma-depth = { workspace = true, features = ["download"] }
 phasma-wallpaper = { path = "../phasma-wallpaper" }
 phasma-home = { path = "../phasma-home" }
+phasma-net = { path = "../phasma-net" }
 image.workspace = true
 serde.workspace = true
 toml = "0.9"

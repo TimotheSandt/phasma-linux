@@ -25,11 +25,13 @@ use phasma_core::pages::Home;
 use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
-use crate::{Flags, LaunchFn, ReloadFn, Tile};
+use crate::{FetchFn, Flags, LaunchFn, ReloadFn, Tile, WidgetCard, WidgetValues};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
 const ICON: u16 = 64;
+/// Largeur d'une carte de widget.
+const WIDGET_WIDTH: f32 = 300.0;
 /// Marge du haut : le panneau de COSMIC.
 const TOP: f32 = 72.0;
 
@@ -50,8 +52,21 @@ struct Surface {
     pager: WheelPager,
 }
 
+/// État d'un widget à l'écran.
+#[derive(Default)]
+struct WidgetState {
+    values: Option<WidgetValues>,
+    error: Option<String>,
+    /// Instant (s depuis le démarrage) du dernier résultat.
+    last: Option<f64>,
+    loading: bool,
+}
+
 struct HomeApp {
     core: Core,
+    widgets: HashMap<String, WidgetCard>,
+    fetch: FetchFn,
+    widget_states: HashMap<String, WidgetState>,
     home: Home,
     tiles: HashMap<String, Tile>,
     launch: LaunchFn,
@@ -72,6 +87,7 @@ enum Message {
     CursorLeft(SurfaceId),
     Resized(SurfaceId, Size),
     Tick,
+    WidgetData(String, Result<WidgetValues, String>),
 }
 
 impl HomeApp {
@@ -84,6 +100,82 @@ impl HomeApp {
 
     fn installed(&self) -> HashSet<&str> {
         self.tiles.keys().map(String::as_str).collect()
+    }
+
+    /// Lance l'appel des widgets posés sur une page et arrivés à échéance (hors de l'interface).
+    fn refresh_widgets(&mut self) -> cosmic::app::Task<Message> {
+        let now = self.start.elapsed().as_secs_f64();
+        let mut tasks = Vec::new();
+        for id in self.home.all_widgets() {
+            let Some(card) = self.widgets.get(id) else {
+                continue;
+            };
+            let st = self.widget_states.entry(id.to_string()).or_default();
+            if !model::widget_due(
+                st.last,
+                st.error.is_some(),
+                st.loading,
+                card.interval.as_secs_f64(),
+                now,
+            ) {
+                continue;
+            }
+            st.loading = true;
+            let (fetch, id) = (self.fetch.clone(), id.to_string());
+            tasks.push(cosmic::task::future(async move {
+                let (tx, rx) = cosmic::iced::futures::channel::oneshot::channel();
+                let wid = id.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(fetch(&wid));
+                });
+                let result = rx.await.unwrap_or_else(|_| Err("appel interrompu".into()));
+                Message::WidgetData(id, result)
+            }));
+        }
+        cosmic::app::Task::batch(tasks)
+    }
+
+    fn card(&self, id: &str) -> Option<Element<'_, Message>> {
+        let card = self.widgets.get(id)?;
+        let st = self.widget_states.get(id);
+        let mut col = widget::column::with_capacity(6)
+            .spacing(4)
+            .push(text(card.label.clone()).size(15).font(cosmic::font::bold()));
+        match st.and_then(|s| s.values.as_ref()) {
+            Some(values) => {
+                for (label, value) in values {
+                    col = col.push(
+                        widget::row::with_children(vec![
+                            text(label.clone()).size(13).width(Length::Fill).into(),
+                            text(value.clone())
+                                .size(15)
+                                .font(cosmic::font::bold())
+                                .into(),
+                        ])
+                        .spacing(12),
+                    );
+                }
+            }
+            None => col = col.push(text("Chargement…").size(13)),
+        }
+        if let Some(e) = st.and_then(|s| s.error.as_ref()) {
+            col = col.push(text(e.clone()).size(11));
+        }
+        Some(
+            container(col)
+                .padding(12)
+                .width(Length::Fixed(WIDGET_WIDTH))
+                .class(cosmic::theme::Container::custom(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
+                    text_color: Some(Color::WHITE),
+                    border: Border {
+                        radius: 16.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }))
+                .into(),
+        )
     }
 
     fn tile(&self, id: &str) -> Element<'_, Message> {
@@ -203,6 +295,9 @@ impl cosmic::Application for HomeApp {
         });
         let app = Self {
             core,
+            widgets: flags.widgets,
+            fetch: flags.fetch,
+            widget_states: HashMap::new(),
             home: flags.home,
             tiles: flags.tiles,
             launch: flags.launch,
@@ -303,6 +398,21 @@ impl cosmic::Application for HomeApp {
                         s.page = s.page.min(last);
                     }
                 }
+                return self.refresh_widgets();
+            }
+            Message::WidgetData(id, result) => {
+                let now = self.start.elapsed().as_secs_f64();
+                let st = self.widget_states.entry(id).or_default();
+                st.loading = false;
+                st.last = Some(now);
+                match result {
+                    Ok(v) => {
+                        st.values = Some(v);
+                        st.error = None;
+                    }
+                    // Les dernières valeurs restent affichées, avec l'erreur en dessous.
+                    Err(e) => st.error = Some(e),
+                }
             }
         }
         cosmic::app::Task::none()
@@ -319,7 +429,22 @@ impl cosmic::Application for HomeApp {
         };
         let installed = self.installed();
         let apps = self.home.visible_apps(s.page, &installed);
-        let cols = model::columns((s.size.width - 2.0 * SPACING).max(TILE), TILE, SPACING);
+        let cards: Vec<Element<'_, Message>> = self
+            .home
+            .pages
+            .get(s.page)
+            .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
+            .unwrap_or_default();
+        let widgets_width = if cards.is_empty() {
+            0.0
+        } else {
+            WIDGET_WIDTH + SPACING
+        };
+        let cols = model::columns(
+            (s.size.width - 2.0 * SPACING - widgets_width).max(TILE),
+            TILE,
+            SPACING,
+        );
         let mut grid = widget::column::with_capacity(apps.len() / cols + 1).spacing(SPACING);
         for chunk in apps.chunks(cols) {
             let row =
@@ -340,9 +465,15 @@ impl cosmic::Application for HomeApp {
                 .collect::<Vec<_>>(),
         )
         .spacing(4);
+        let mut top = widget::row::with_capacity(2)
+            .push(container(grid).width(Length::Fill))
+            .spacing(SPACING);
+        if !cards.is_empty() {
+            top = top.push(widget::column::with_children(cards).spacing(SPACING));
+        }
         let mut body = widget::column::with_capacity(3)
             .push(
-                container(grid)
+                container(top)
                     .width(Length::Fill)
                     .height(Length::Fill)
                     .padding([TOP, SPACING, SPACING, SPACING]),
