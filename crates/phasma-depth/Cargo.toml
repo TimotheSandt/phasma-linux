@@ -1,0 +1,21 @@
+[package]
+name = "phasma-depth"
+description = "Fond d'écran en profondeur : estimation MiDaS (ONNX), découpe en couches, calcul du parallax."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["midas"]
+# Inférence MiDaS en pur Rust (tract) : aucune bibliothèque native à installer.
+midas = ["dep:tract-onnx"]
+
+[dependencies]
+image.workspace = true
+thiserror.workspace = true
+tract-onnx = { version = "0.23", optional = true }
+
+[lints]
+workspace = true

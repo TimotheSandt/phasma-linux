@@ -3,6 +3,7 @@
 **PHASMA Linux** : version Linux de PHASMA (repo Android : `TimotheSandt/Phasma`). Deux parties dans ce dépôt :
 - `crates/` : workspace Rust. `phasma-core` (logique pure : widgets JSON au format Android, JSONPath, conditions de Screen States) et `phasma-shell` (le shell COSMIC ; pour l'instant un outil en ligne de commande).
 - `crates/phasma-update` : réglage des mises à jour de la distribution (auto / proposée / manuelle).
+- `crates/phasma-depth` : fond parallax (profondeur MiDaS ONNX via tract, découpe en couches, calcul des décalages). Le modèle (66,8 Mo) n'est **jamais** versionné.
 - `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler
@@ -11,7 +12,7 @@
 3. `docs/ARCHITECTURE.md` (crates, couches, choix de la base de distro).
 4. `docs/VISION.md`. Contexte historique : docs « Desktop v1.0 » (concept CustomShell, Tauri) dans les fichiers du projet Claude, `knowledge/`. Ils ne font **pas** foi quand ils contredisent `docs/ARCHITECTURE.md`.
 
-## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable)
+## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable ; minimum 1.91 à cause de tract)
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -19,6 +20,9 @@ cargo test --workspace
 cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
 cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json   # 2e argument facultatif : une réponse d'API, affiche les valeurs lues
 cargo run -p phasma-update -- --dry-run scheduled   # montre ce que ferait le minuteur
+# Modèle : https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx (SHA-256 dans midas.rs::MODEL_SHA256)
+PHASMA_MIDAS_MODEL=/chemin/model-small.onnx cargo test -p phasma-depth real_model   # test avec le vrai modèle
+cargo run --release -p phasma-shell -- depth crates/phasma-depth/tests/fixtures/scene.png --model /chemin/model-small.onnx --out /tmp/couches
 podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
 ```
 
