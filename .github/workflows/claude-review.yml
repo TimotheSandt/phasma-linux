@@ -5,9 +5,11 @@
 #
 # Authentification : secret CLAUDE_CODE_OAUTH_TOKEN (abonnement Claude de Timothe,
 # généré par `claude setup-token`). Pas de clé API.
-# Les commentaires sont publiés avec le jeton du workflow (github-actions[bot]) :
-# la revue marche dès que ce fichier est dans la branche de base ou la branche de la PR,
-# sans attendre qu'il soit sur main.
+# Les commentaires sont publiés avec le jeton de l'app GitHub « claude-review »
+# (variable CLAUDE_REVIEW_CLIENT_ID + secret CLAUDE_REVIEW_PRIVATE_KEY), donc signés
+# claude-review[bot] ; à défaut, avec le jeton du workflow (github-actions[bot]).
+# Pas l'app officielle Claude : elle exige ce fichier identique sur main. Ici la revue
+# marche dès que ce fichier est dans la branche de base ou la branche de la PR.
 # Limite GitHub : les commentaires d'issue et de conversation de PR (issue_comment)
 # n'exécutent que la version de ce fichier présente sur main. Avant la fusion dans main,
 # @claude ne répond qu'aux commentaires de revue (sur une ligne de code ou dans une revue).
@@ -50,10 +52,21 @@ jobs:
         with:
           fetch-depth: 1
 
+      # Jeton de l'app GitHub « claude-review » : commentaires signés claude-review[bot],
+      # faciles à filtrer dans les mails. Sans app configurée (variable absente), repli sur
+      # le jeton du workflow (github-actions[bot]).
+      - name: Jeton de l'app claude-review
+        id: app-token
+        if: vars.CLAUDE_REVIEW_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CLAUDE_REVIEW_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_REVIEW_PRIVATE_KEY }}
+
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ github.token }}
+          github_token: ${{ steps.app-token.outputs.token || github.token }}
           prompt: |
             DÉPÔT : ${{ github.repository }}
             PR : #${{ github.event.pull_request.number }}
@@ -112,9 +125,20 @@ jobs:
         with:
           fetch-depth: 1
 
+      # Jeton de l'app GitHub « claude-review » : commentaires signés claude-review[bot],
+      # faciles à filtrer dans les mails. Sans app configurée (variable absente), repli sur
+      # le jeton du workflow (github-actions[bot]).
+      - name: Jeton de l'app claude-review
+        id: app-token
+        if: vars.CLAUDE_REVIEW_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CLAUDE_REVIEW_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_REVIEW_PRIVATE_KEY }}
+
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          github_token: ${{ github.token }}
+          github_token: ${{ steps.app-token.outputs.token || github.token }}
           claude_args: |
             --append-system-prompt "Réponds toujours en français. Respecte la méthode décrite dans CLAUDE.md."
