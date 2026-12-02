@@ -32,6 +32,19 @@ pub fn cover(screen: (u32, u32), image: (u32, u32), margin: f32) -> ([f32; 2], [
     )
 }
 
+/// Échelle d'un écran en 120es, comme le protocole `wp_fractional_scale_v1` (120 = 100 %,
+/// 180 = 150 %).
+pub const SCALE_ONE: u32 = 120;
+
+/// Taille du tampon à dessiner (pixels physiques) pour une surface de taille `logical` à l'échelle
+/// `scale120`. Arrondi au plus proche, comme le compositeur, jamais nul.
+pub fn physical_size(logical: (u32, u32), scale120: u32) -> (u32, u32) {
+    let s = u64::from(scale120.max(1));
+    let one = u64::from(SCALE_ONE);
+    let px = |l: u32| (((u64::from(l) * s + one / 2) / one).max(1)).min(u64::from(u32::MAX)) as u32;
+    (px(logical.0), px(logical.1))
+}
+
 /// Paramètres du shader pour un écran, une image et les décalages (pixels physiques) de chaque couche.
 pub fn params(
     screen: (u32, u32),
@@ -96,6 +109,17 @@ mod tests {
         let (u0, _) = uv(&p, 0, 500.0, 500.0);
         let (u1, _) = uv(&p, 1, 500.0, 500.0);
         assert!((u0 - u1 - 0.01).abs() < 1e-5);
+    }
+
+    #[test]
+    fn fractional_scale_gives_exact_physical_pixels() {
+        // Écran 2880x1800 à 150 % : surface logique 1920x1200, tampon aux pixels réels (pas 2x).
+        assert_eq!(physical_size((1920, 1200), 180), (2880, 1800));
+        assert_eq!(physical_size((1920, 1080), 2 * SCALE_ONE), (3840, 2160));
+        assert_eq!(physical_size((1366, 768), SCALE_ONE), (1366, 768));
+        // 125 % d'une largeur impaire : arrondi au plus proche, comme le compositeur.
+        assert_eq!(physical_size((1365, 767), 150), (1706, 959));
+        assert_eq!(physical_size((0, 0), 180), (1, 1));
     }
 
     #[test]
