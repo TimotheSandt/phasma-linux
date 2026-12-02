@@ -6,6 +6,7 @@ mod catalog;
 mod file_manager;
 mod pages_file;
 mod settings;
+mod states_store;
 mod widgets_store;
 
 use std::path::{Path, PathBuf};
@@ -56,7 +57,15 @@ const USAGE: &str = "Usage :
   phasma-shell widgets
       Liste les widgets installés.
   phasma-shell widget-test <widget>
-      Appelle l'API d'un widget installé et affiche ses valeurs.";
+      Appelle l'API d'un widget installé et affiche ses valeurs.
+  phasma-shell state-add <état.json>
+      Installe un Screen State (~/.config/phasma/states) : nom, déclencheur au format Android,
+      priorité, displayMode (FULL_REPLACE ou OVERLAY_LEFT), apps et widgets de sa page.
+  phasma-shell states
+      Liste les Screen States, leur déclencheur, et l'état actif ou suspendu.
+  phasma-shell state activate <état> | deactivate | suspend | resume <état> | dismiss <état>
+      Active à la main, désactive définitivement, met en pause (page à gauche), reprend, ou
+      retire un état en pause. L'accueil applique le changement dans les 2 s.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -104,6 +113,9 @@ fn main() -> ExitCode {
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
         ["widgets"] => report(list_widgets()),
         ["widget-test", id] => report(widget_test(id)),
+        ["state-add", file] => report(state_add(file)),
+        ["states"] => report(list_states()),
+        ["state", rest @ ..] => report(state_command(rest)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -547,6 +559,55 @@ fn home() -> Result<(), String> {
             .ok_or_else(|| format!("widget « {id} » non installé"))?;
         widgets_store::fetch_values(w, perms.allows_local(id))
     });
+    // Screen States : définitions relues quand le dossier change, état du moteur relu quand
+    // `phasma-shell state …` l'a changé (date du fichier).
+    let states_dir = states_store::states_dir();
+    let dir_modified = |d: &Path| std::fs::metadata(d).and_then(|m| m.modified()).ok();
+    let states: Vec<_> = installed_states()
+        .unwrap_or_default()
+        .into_values()
+        .collect();
+    let states_last = Mutex::new(states_dir.as_deref().and_then(dir_modified));
+    let reload_states: phasma_home::ReloadStatesFn = Arc::new(move || {
+        let d = states_dir.as_deref()?;
+        let now = dir_modified(d);
+        let mut last = states_last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        Some(states_store::load_all(d).0.into_values().collect())
+    });
+    let engine_path = states_store::engine_file();
+    let (engine, warning) = engine_path
+        .as_deref()
+        .map(states_store::load_engine)
+        .unwrap_or_default();
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    let engine_last = Arc::new(Mutex::new(engine_path.as_deref().and_then(modified)));
+    let (save_path, save_engine_last) = (engine_path.clone(), Arc::clone(&engine_last));
+    let save_engine: phasma_home::SaveEngineFn = Arc::new(move |e| {
+        let f = save_path
+            .as_deref()
+            .ok_or("dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)")?;
+        states_store::save_engine(f, e)?;
+        if let Ok(mut l) = save_engine_last.lock() {
+            *l = modified(f);
+        }
+        Ok(())
+    });
+    let reload_engine: phasma_home::ReloadEngineFn = Arc::new(move || {
+        let f = engine_path.as_deref()?;
+        let now = modified(f);
+        let mut last = engine_last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        Some(states_store::load_engine(f).0)
+    });
     // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
     let _file_manager = file_manager::serve();
     phasma_home::run(phasma_home::Flags {
@@ -558,6 +619,11 @@ fn home() -> Result<(), String> {
         pointer_socket,
         widgets,
         fetch,
+        states,
+        engine,
+        save_engine,
+        reload_engine,
+        reload_states,
     })
 }
 
@@ -630,10 +696,116 @@ fn widget_test(id: &str) -> Result<(), String> {
         .ok_or_else(|| format!("widget « {id} » non installé (voir phasma-shell widgets)"))?;
     let values = widgets_store::fetch_values(w, perms.allows_local(id))?;
     println!("OK {} ({})", w.id, w.label);
-    for (label, value) in values {
+    for (label, value) in values.display {
         println!("  {label} = {value}");
     }
     Ok(())
+}
+
+type States = std::collections::BTreeMap<String, phasma_core::states::ScreenStateDef>;
+
+fn installed_states() -> Result<States, String> {
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let (all, problems) = states_store::load_all(&dir);
+    for p in problems {
+        eprintln!("attention : {p}");
+    }
+    Ok(all)
+}
+
+fn engine_file() -> Result<std::path::PathBuf, String> {
+    states_store::engine_file()
+        .ok_or_else(|| "dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)".into())
+}
+
+fn state_add(file: &str) -> Result<(), String> {
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let d = states_store::install(&dir, Path::new(file))?;
+    println!("OK Screen State {} ({}) installé", d.id, d.name);
+    println!(
+        "  déclencheur : {}",
+        phasma_core::states::describe(&d.trigger())
+    );
+    Ok(())
+}
+
+fn list_states() -> Result<(), String> {
+    let all = installed_states()?;
+    let (engine, warning) = states_store::load_engine(&engine_file()?);
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    for (id, d) in &all {
+        let mut status = String::new();
+        if engine.active.as_ref().is_some_and(|a| &a.state_id == id) {
+            status.push_str(" [ACTIF]");
+        }
+        if let Some(s) = engine.suspended.iter().find(|s| &s.state_id == id) {
+            // « Évènement en cours » n'a de sens que pour un déclencheur automatique.
+            status.push_str(if s.event_still_active && d.trigger().is_automatic() {
+                " [en pause, évènement en cours]"
+            } else {
+                " [en pause]"
+            });
+        }
+        if engine.dismissed.contains(id) {
+            status.push_str(" [désactivé jusqu'à la fin de l'évènement]");
+        }
+        println!(
+            "{id}\t{} (priorité {}) : {}{status}",
+            d.name,
+            d.priority,
+            phasma_core::states::describe(&d.trigger())
+        );
+    }
+    println!("{} Screen State(s)", all.len());
+    Ok(())
+}
+
+fn state_command(args: &[&str]) -> Result<(), String> {
+    use phasma_core::states::{
+        ActivationSource, DeactivationReason, EngineCommand as C, Transition, reduce,
+    };
+    let all = installed_states()?;
+    let known = |id: &str| -> Result<String, String> {
+        all.contains_key(id)
+            .then(|| id.to_string())
+            .ok_or_else(|| format!("Screen State « {id} » inconnu (voir phasma-shell states)"))
+    };
+    let command = match args {
+        ["activate", id] => C::Activate {
+            state_id: known(id)?,
+            source: ActivationSource::User,
+            ends_with_event: false,
+        },
+        ["deactivate"] => C::Deactivate(DeactivationReason::Manual),
+        ["suspend"] => C::SuspendActive,
+        ["resume", id] => C::Resume {
+            state_id: known(id)?,
+            ends_with_event: all[*id].trigger().is_automatic(),
+        },
+        ["dismiss", id] => C::DismissSuspended(known(id)?),
+        _ => return Err(USAGE.into()),
+    };
+    let file = engine_file()?;
+    let (engine, warning) = states_store::load_engine(&file);
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    match reduce(&engine, &command, states_store::now_ms()) {
+        Transition::Applied(next) => {
+            states_store::save_engine(&file, &next)?;
+            println!("OK");
+            list_states()
+        }
+        Transition::Unchanged => {
+            println!("Rien à changer");
+            Ok(())
+        }
+        Transition::Rejected(r) => Err(format!("refusé : {r:?}")),
+    }
 }
 
 /// Numéro de page donné par l'utilisateur (1 = première) → index.
