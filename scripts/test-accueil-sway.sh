@@ -13,7 +13,12 @@ run=$(mktemp -d)
 chmod 700 "$run"
 export XDG_RUNTIME_DIR=$run
 printf 'output HEADLESS-1 mode 1280x720\n' > "$run/sway.cfg"
-cleanup() { kill $(jobs -p) 2>/dev/null || true; }
+# Bus de session privé : l'accueil y reprend org.freedesktop.FileManager1 sans toucher à la
+# session de l'utilisateur.
+bus=$(dbus-daemon --session --fork --print-address=1 --print-pid=1 --address="unix:path=$run/bus")
+export DBUS_SESSION_BUS_ADDRESS=$(head -1 <<<"$bus")
+buspid=$(tail -1 <<<"$bus")
+cleanup() { kill $(jobs -p) "$buspid" 2>/dev/null || true; }
 trap cleanup EXIT
 
 # Deux apps témoins, une par page : un clic sur l'icône écrit un fichier.
@@ -47,7 +52,11 @@ for _ in $(seq 120); do
 done
 [ -S "$run/phasma-pointer.sock" ] || { echo "KO le fond n'écoute pas l'accueil"; cat "$out/fond.log"; exit 1; }
 
-"$target/phasma-shell" home > "$out/accueil.log" 2>&1 &
+# Faux gestionnaire de fichiers : note le dossier demandé.
+mkdir -p "$run/bin"
+printf '#!/bin/sh\necho "$1" >> %s/dossiers-ouverts\n' "$run" > "$run/bin/cosmic-files"
+chmod +x "$run/bin/cosmic-files"
+PATH="$run/bin:$PATH" "$target/phasma-shell" home > "$out/accueil.log" 2>&1 &
 accueil=$!
 sleep 4
 kill -0 $accueil || { echo "KO l'accueil s'est arrêté"; cat "$out/accueil.log"; exit 1; }
@@ -72,3 +81,10 @@ echo "82 118" >&3; sleep 0.5; echo "clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-b" ] && break; sleep 0.25; done
 [ -f "$run/lance-b" ] || { echo "KO page 2 : Témoin b non lancé"; cat "$out/accueil.log"; exit 1; }
 [ ! -f "$run/lance-a.2" ] && echo "OK molette : page 2, Témoin b lancé"
+
+# 4. « Afficher dans le dossier » (org.freedesktop.FileManager1) ouvre le dossier de l'élément.
+busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 \
+  org.freedesktop.FileManager1 ShowItems ass 1 "file:///home/t/T%C3%A9l%C3%A9chargements/photo.jpg" ""
+for _ in $(seq 20); do [ -f "$run/dossiers-ouverts" ] && break; sleep 0.25; done
+grep -qx "/home/t/Téléchargements" "$run/dossiers-ouverts" || { echo "KO FileManager1"; cat "$out/accueil.log"; exit 1; }
+echo "OK FileManager1 : dossier /home/t/Téléchargements ouvert"
