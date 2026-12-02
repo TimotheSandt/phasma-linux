@@ -2,13 +2,15 @@
 //!
 //! Garde-fous (G-12) :
 //! - le réseau local (machine, box, NAS, adresses réservées) est refusé, sauf pour un widget que
-//!   l'utilisateur a autorisé : nom de l'hôte, puis adresses obtenues par DNS ;
+//!   l'utilisateur a autorisé : nom de l'hôte, puis adresses obtenues par DNS. Le contrôle des
+//!   adresses se fait dans le résolveur de ureq, sur celles qui servent vraiment à la connexion
+//!   (un DNS hostile ne peut pas répondre une adresse publique au contrôle puis une adresse
+//!   locale à la connexion) ;
 //! - pas de redirection suivie (une adresse publique ne peut pas renvoyer vers le réseau local) ;
 //! - délais et taille de réponse bornés ;
 //! - les en-têtes (jetons) et la requête de l'URL (clés d'API) n'apparaissent jamais dans les
 //!   messages d'erreur.
 
-use std::net::ToSocketAddrs;
 use std::time::Duration;
 
 use phasma_core::hosts::{HostKind, classify_host, classify_ip};
@@ -44,29 +46,64 @@ pub fn display_url(url: &url::Url) -> String {
     )
 }
 
-/// Vérifie que l'hôte de `url` est public (nom, puis adresses DNS), sauf si `allow_local`.
+/// Vérifie que le nom de l'hôte de `url` n'est pas local, sauf si `allow_local`. Les adresses
+/// obtenues par DNS sont vérifiées ensuite par `PublicResolver`, à la connexion.
 pub fn check_host(url: &url::Url, allow_local: bool) -> Result<(), NetError> {
-    if allow_local {
-        return Ok(());
-    }
     let shown = display_url(url);
     let host = url
         .host_str()
         .ok_or_else(|| NetError::BadUrl(shown.clone()))?;
-    if classify_host(host) == HostKind::Local {
+    if !allow_local && classify_host(host) == HostKind::Local {
         return Err(NetError::LocalHost(shown));
     }
-    let port = url.port_or_known_default().unwrap_or(443);
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let addrs = (host, port)
-        .to_socket_addrs()
-        .map_err(|e| NetError::Request(shown.clone(), e.to_string()))?;
-    for a in addrs {
-        if classify_ip(a.ip()) == HostKind::Local {
-            return Err(NetError::LocalHost(shown));
-        }
-    }
     Ok(())
+}
+
+/// Erreur interne du résolveur : une adresse locale a été obtenue par DNS.
+#[derive(Debug)]
+struct LocalAddress;
+
+impl std::fmt::Display for LocalAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("adresse du réseau local")
+    }
+}
+
+impl std::error::Error for LocalAddress {}
+
+/// Résolveur de ureq qui refuse les adresses locales (sauf accord) : il contrôle les adresses
+/// avec lesquelles ureq se connecte réellement. La résolution garde le délai de ureq.
+#[derive(Debug)]
+struct PublicResolver {
+    inner: ureq::unversioned::resolver::DefaultResolver,
+    allow_local: bool,
+}
+
+impl ureq::unversioned::resolver::Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let addrs = self.inner.resolve(uri, config, timeout)?;
+        if !self.allow_local && addrs.iter().any(|a| classify_ip(a.ip()) == HostKind::Local) {
+            return Err(ureq::Error::Other(Box::new(LocalAddress)));
+        }
+        Ok(addrs)
+    }
+}
+
+/// Agent ureq dont le résolveur refuse les adresses locales (sauf `allow_local`).
+fn agent(config: ureq::config::Config, allow_local: bool) -> ureq::Agent {
+    ureq::Agent::with_parts(
+        config,
+        ureq::unversioned::transport::DefaultConnector::new(),
+        PublicResolver {
+            inner: Default::default(),
+            allow_local,
+        },
+    )
 }
 
 /// Appelle l'API d'un widget et renvoie le corps de la réponse.
@@ -75,7 +112,7 @@ pub fn fetch(api: &ApiConfig, allow_local: bool) -> Result<String, NetError> {
     let url = url::Url::parse(&api.url).map_err(|e| NetError::BadUrl(e.to_string()))?;
     let shown = display_url(&url);
     check_host(&url, allow_local)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .tls_config(
             TlsConfig::builder()
                 .root_certs(RootCerts::PlatformVerifier)
@@ -86,10 +123,15 @@ pub fn fetch(api: &ApiConfig, allow_local: bool) -> Result<String, NetError> {
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent("PHASMA-Linux")
-        .build()
-        .into();
+        .build();
+    let agent = agent(config, allow_local);
     // Les erreurs de ureq peuvent citer l'URL complète : on ne garde que leur nature.
-    let req_err = |e: ureq::Error| NetError::Request(shown.clone(), error_kind(&e));
+    let req_err = |e: ureq::Error| match e {
+        ureq::Error::Other(inner) if inner.is::<LocalAddress>() => {
+            NetError::LocalHost(shown.clone())
+        }
+        e => NetError::Request(shown.clone(), error_kind(&e)),
+    };
     let mut response = match api.method.as_str() {
         "GET" => {
             let mut r = agent.get(url.as_str());
@@ -223,6 +265,28 @@ mod tests {
         // Hôte injoignable : message sans la requête de l'URL.
         let err = fetch(&api("http://127.0.0.1:9/x?cle=secrete", "GET"), true).unwrap_err();
         assert!(!err.to_string().contains("secrete"), "{err}");
+    }
+
+    #[test]
+    fn resolver_checks_the_addresses_actually_used() {
+        // Le nom passe le premier contrôle (pas un nom local connu) mais se résout en 127.0.0.1 :
+        // c'est le résolveur qui refuse, au moment de la connexion (protection contre le « DNS
+        // rebinding »). « localhost. » avec un point final suffit à le montrer sans réseau.
+        let config = ureq::Agent::config_builder().build();
+        let err = agent(config.clone(), false)
+            .get("http://localhost.:9/x")
+            .call()
+            .unwrap_err();
+        assert!(
+            matches!(&err, ureq::Error::Other(e) if e.is::<LocalAddress>()),
+            "{err:?}"
+        );
+        // Autorisé : on va jusqu'à la connexion (refusée, le port 9 n'écoute pas).
+        let err = agent(config, true)
+            .get("http://127.0.0.1:9/x")
+            .call()
+            .unwrap_err();
+        assert!(!matches!(&err, ureq::Error::Other(_)), "{err:?}");
     }
 
     #[test]

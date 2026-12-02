@@ -25,8 +25,8 @@ const LOCAL_SUFFIXES: [&str; 6] = [
 pub fn classify_ip(ip: IpAddr) -> HostKind {
     let local = match ip {
         IpAddr::V4(v4) => local_v4(v4),
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => local_v4(v4),
+        IpAddr::V6(v6) => match embedded_v4(v6) {
+            Some(v4) => local_v4(v4) || local_v6(v6),
             None => local_v6(v6),
         },
     };
@@ -50,6 +50,23 @@ fn local_v4(ip: Ipv4Addr) -> bool {
         // 0.0.0.0/8 et 240.0.0.0/4 : réservés.
         || a == 0
         || a >= 240
+}
+
+/// Adresse IPv4 contenue dans une IPv6 : `::ffff:a.b.c.d`, NAT64 (`64:ff9b::/96`) ou 6to4
+/// (`2002:abcd:efgh::/48`).
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return Some(v4);
+    }
+    let seg = ip.segments();
+    let from = |hi: u16, lo: u16| Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
+    if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        return Some(from(seg[6], seg[7]));
+    }
+    if seg[0] == 0x2002 {
+        return Some(from(seg[1], seg[2]));
+    }
+    None
 }
 
 fn local_v6(ip: Ipv6Addr) -> bool {
@@ -99,6 +116,8 @@ mod tests {
             "fd12:3456::1",
             "fe80::1",
             "::ffff:192.168.1.1",
+            "64:ff9b::7f00:1",
+            "2002:c0a8:101::1",
             "localhost",
             "LOCALHOST.",
             "nas",
@@ -119,6 +138,7 @@ mod tests {
             "100.128.0.1",
             "2606:4700::1111",
             "[2606:4700::1111]",
+            "64:ff9b::808:808",
             "example.org.",
         ] {
             assert_eq!(classify_host(h), HostKind::Public, "{h}");
