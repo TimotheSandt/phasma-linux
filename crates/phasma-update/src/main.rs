@@ -133,6 +133,12 @@ impl Runner {
         };
         match available_update(&String::from_utf8_lossy(&out.stdout)) {
             Ok(Some(digest)) => {
+                // Réécrit seulement pour une nouvelle image : chaque écriture déclenche le
+                // `.path` de notification, et « Plus tard » doit tenir jusqu'à l'image suivante.
+                if std::fs::read_to_string(MARKER).is_ok_and(|d| d == digest) {
+                    println!("mise à jour disponible (déjà signalée) : {digest}");
+                    return ExitCode::SUCCESS;
+                }
                 let res = std::fs::create_dir_all("/run/phasma")
                     .and_then(|()| std::fs::write(MARKER, &digest));
                 match res {
