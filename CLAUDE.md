@@ -36,6 +36,7 @@ cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p p
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond
 podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
+gh workflow run iso.yml -f canal=latest   # ISO d'installation (CI : bootc-image-builder, ~25 min ; artefact du run)
 ```
 
 ## Règles Git (méthode de Timothe, identiques au repo Android)
