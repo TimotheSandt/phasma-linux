@@ -515,7 +515,7 @@ fn pages(args: &[&str]) -> Result<(), String> {
     let catalog = catalog::scan_session();
     let file = pages_file::session_file();
     let (mut home, warning) = pages_file::load(file.as_deref(), catalog.ids());
-    if let Some(w) = warning {
+    if let Some(w) = &warning {
         eprintln!("attention : {w}");
     }
     let known = |app: &str| -> Result<(), String> {
@@ -565,6 +565,11 @@ fn pages(args: &[&str]) -> Result<(), String> {
     };
     if changed {
         let file = file.ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+        if warning.is_some()
+            && let Some(kept) = pages_file::keep_invalid(&file)?
+        {
+            println!("Ancien fichier invalide gardé : {}", kept.display());
+        }
         pages_file::save(&file, &home)?;
         println!("OK pages enregistrées : {}", file.display());
     }
