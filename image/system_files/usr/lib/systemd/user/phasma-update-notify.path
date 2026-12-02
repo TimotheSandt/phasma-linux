@@ -1,0 +1,8 @@
+[Unit]
+Description=PHASMA : surveille les mises à jour proposées
+
+[Path]
+PathChanged=/run/phasma/update-available
+
+[Install]
+WantedBy=default.target
