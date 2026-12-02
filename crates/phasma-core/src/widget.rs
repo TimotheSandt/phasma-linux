@@ -70,6 +70,13 @@ fn default_polling() -> u64 {
     900
 }
 
+/// URL absolue `http://` ou `https://` avec un hôte non vide (vérification syntaxique, sans réseau).
+fn is_http_url_with_host(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty())
+    })
+}
+
 /// Intervalle de rafraîchissement minimal, en secondes (même borne que sur Android).
 pub const MIN_POLLING_SEC: u64 = 60;
 
@@ -96,8 +103,11 @@ impl WidgetDefinition {
         if self.id.trim().is_empty() {
             return invalid("l'id est vide".into());
         }
-        if !(self.api.url.starts_with("https://") || self.api.url.starts_with("http://")) {
-            return invalid(format!("URL non HTTP(S) : {}", self.api.url));
+        if !is_http_url_with_host(&self.api.url) {
+            return invalid(format!(
+                "URL HTTP(S) invalide ou sans hôte : {}",
+                self.api.url
+            ));
         }
         if !matches!(self.api.method.as_str(), "GET" | "POST") {
             return invalid(format!("méthode non supportée : {}", self.api.method));
@@ -156,6 +166,31 @@ mod tests {
         assert_eq!(w.api.method, "GET");
         assert_eq!(w.api.polling_interval_sec, 900);
         assert!(w.layouts.full.is_empty());
+    }
+
+    #[test]
+    fn rejects_urls_without_host_or_http_scheme() {
+        let with_url = |u: &str| {
+            format!(
+                r#"{{"id":"w","label":"W","api":{{"url":"{u}"}},"fields":[{{"id":"a","jsonPath":"$.a"}}]}}"#
+            )
+        };
+        for bad in ["https://", "http://", "ftp://x.test", "x.test", ""] {
+            assert!(
+                WidgetDefinition::from_json(&with_url(bad)).is_err(),
+                "{bad} devrait être refusée"
+            );
+        }
+        for good in [
+            "https://x.test",
+            "http://localhost:8080/api?q=1",
+            "https://192.168.1.10/v1",
+        ] {
+            assert!(
+                WidgetDefinition::from_json(&with_url(good)).is_ok(),
+                "{good} devrait être acceptée"
+            );
+        }
     }
 
     #[test]

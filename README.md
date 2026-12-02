@@ -8,5 +8,5 @@ branchés sur des API, Screen States), puis une distribution dédiée qui se met
 
 ```bash
 cargo test --workspace
-cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
+cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json
 ```
