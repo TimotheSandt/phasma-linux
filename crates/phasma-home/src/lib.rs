@@ -24,6 +24,19 @@ pub struct Tile {
     pub icon: Option<String>,
 }
 
+/// Un widget affichable : identifiant, titre, intervalle de rafraîchissement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WidgetCard {
+    pub id: String,
+    pub label: String,
+    pub interval: std::time::Duration,
+}
+
+/// Valeurs d'un widget : (libellé, valeur) dans l'ordre d'affichage.
+pub type WidgetValues = Vec<(String, String)>;
+/// Appelle l'API d'un widget (bloquant : lancé hors de l'interface).
+pub type FetchFn = Arc<dyn Fn(&str) -> Result<WidgetValues, String> + Send + Sync>;
+
 /// Lance une app par son identifiant.
 pub type LaunchFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 /// Relit les pages : `Some` si le fichier a changé depuis la dernière lecture.
@@ -38,6 +51,9 @@ pub struct Flags {
     pub reload: ReloadFn,
     /// Socket du fond parallax (`phasma_core::pointer::socket_path`).
     pub pointer_socket: Option<PathBuf>,
+    /// Widgets installés, par identifiant.
+    pub widgets: HashMap<String, WidgetCard>,
+    pub fetch: FetchFn,
 }
 
 /// Affiche l'accueil jusqu'à la fin de la session. Bloquant.

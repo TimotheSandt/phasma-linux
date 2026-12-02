@@ -13,7 +13,7 @@
 | LNX-21 | Découpe en couches MiDaS (ONNX) | L3 | Fait (profondeur et couches vérifiées avec le vrai modèle, modèle téléchargé et vérifié au premier lancement) |
 | LNX-22 | Fond au quotidien : choix de l'image, cache de la profondeur, démarrage à l'ouverture de session | L3 | Partiel (réglages et cache vérifiés en CI ; démarrage automatique écrit, jamais vu sur un vrai bureau COSMIC) |
 | LNX-30 | Lanceur d'apps | L4 | Partiel (page d'accueil `phasma-shell home` : icônes de la page, clic qui lance, vérifié sous sway ; sur COSMIC, affichée mais pas encore utilisée en vrai ni intégrée à l'image) |
-| LNX-31 | Widgets affichés + appels d'API | L4 | Absent |
+| LNX-31 | Widgets affichés + appels d'API | L4 | Partiel (widgets au format Android installés, posés sur une page et rafraîchis par l'accueil, vérifié sous sway ; pas d'éditeur, pas de mode « événement » ; pas encore vu sur COSMIC) |
 | LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Partiel (pages modifiables en ligne de commande, affichées par l'accueil avec molette et points pour changer de page ; pas de modification à la souris ni de widgets) |
 | LNX-40 | Moteur de Screen States | L5 | Absent |
 | LNX-50 | ISO installable | L6 | Absent |

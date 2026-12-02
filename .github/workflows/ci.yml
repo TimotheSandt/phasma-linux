@@ -22,10 +22,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Paquets système
         # libwayland-dev : compilation du fond ; libxkbcommon-dev : page d'accueil (libcosmic) ;
-        # sway, grim, mesa : tests du fond et de l'accueil sans écran.
+        # sway, grim, mesa : tests du fond et de l'accueil sans écran ; dbus, systemd (busctl) :
+        # bus de session privé du test de l'accueil.
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim mesa-vulkan-drivers
+          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim mesa-vulkan-drivers dbus systemd
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

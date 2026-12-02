@@ -38,6 +38,28 @@ impl WheelPager {
     }
 }
 
+/// Faut-il rafraîchir un widget ? Jamais pendant un appel ; tout de suite s'il n'a jamais été
+/// lu ; sinon après son intervalle, ou après une minute s'il a échoué (sans dépasser son
+/// intervalle).
+pub fn widget_due(
+    last: Option<f64>,
+    failed: bool,
+    loading: bool,
+    interval_s: f64,
+    now: f64,
+) -> bool {
+    if loading {
+        return false;
+    }
+    let Some(last) = last else { return true };
+    let wait = if failed {
+        interval_s.min(60.0)
+    } else {
+        interval_s
+    };
+    now - last >= wait
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
@@ -64,6 +86,17 @@ mod tests {
         // Changement de sens : on repart de zéro.
         assert_eq!(w.scroll(-0.4, 0.02), None);
         assert_eq!(w.scroll(-0.7, 0.03), Some(false));
+    }
+
+    #[test]
+    fn widget_refresh() {
+        assert!(widget_due(None, false, false, 900.0, 0.0));
+        assert!(!widget_due(None, false, true, 900.0, 0.0), "appel en cours");
+        assert!(!widget_due(Some(0.0), false, false, 900.0, 899.0));
+        assert!(widget_due(Some(0.0), false, false, 900.0, 900.0));
+        // Après un échec, nouvel essai au bout d'une minute.
+        assert!(widget_due(Some(0.0), true, false, 900.0, 60.0));
+        assert!(!widget_due(Some(0.0), true, false, 900.0, 59.0));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! (CI, conteneur) et partageable entre le shell et les outils.
 
 pub mod apps;
+pub mod hosts;
 pub mod jsonpath;
 pub mod pages;
 pub mod pointer;
