@@ -1,0 +1,7 @@
+[Unit]
+Description=PHASMA : propose la mise à jour disponible
+ConditionPathExists=/run/phasma/update-available
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/phasma-update notify

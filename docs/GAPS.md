@@ -1,7 +1,10 @@
 # Manques connus — PHASMA Linux
 
 - **G-01** — Aucune interface graphique : `phasma-shell` n'est qu'un outil en ligne de commande (L3/L4).
-- **G-02** — Pas d'image système : `image/` ne contient qu'un README (L2).
+- **G-02** — Image système jamais construite : `image/Containerfile` et `image.yml` sont écrits mais ne peuvent pas être testés dans le conteneur cloud (quay.io refusé). Première preuve attendue : le job « Image système » sur GitHub.
+- **G-06** — Mises à jour non vérifiées sur un vrai système : format exact de `bootc status --format=json` (`cachedUpdate`) à confirmer ; notification (`notify-send --action`) et `pkexec` à tester sous COSMIC. Démo manuelle : `sudo phasma-update set-mode prompt`, `sudo systemctl start phasma-update.service`, la notification doit apparaître si une image plus récente existe.
+- **G-07** — Image non signée (cosign) : `bootc switch` ne vérifie pas encore la signature.
+- **G-08** — Les Flatpak installés par l'utilisateur (`--user`) ne sont pas mis à jour par `phasma-update`.
 - **G-03** — CI pas encore exécutée sur GitHub (première exécution sur la PR du socle).
 - **G-04** — Le moteur de Screen States (activation, suspension, pages synthétiques) n'est pas porté ; seule l'évaluation d'une condition l'est (L5). Côté Android, la boucle d'évaluation est elle aussi encore un TODO.
 - **G-05** — Rien n'est vérifié sur un vrai bureau COSMIC : le conteneur de développement n'a pas Wayland.

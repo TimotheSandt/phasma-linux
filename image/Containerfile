@@ -1,0 +1,33 @@
+# Image système PHASMA : Fedora COSMIC Atomic + outils PHASMA.
+# Construite depuis la racine du dépôt : podman build -f image/Containerfile -t phasma-linux .
+ARG FEDORA_VERSION=44
+
+# --- Compilation des binaires PHASMA, avec la même Fedora que l'image finale ---
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
+RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc && dnf clean all
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+RUN cargo build --release --locked -p phasma-shell -p phasma-update
+
+# --- Image système ---
+FROM quay.io/fedora-ostree-desktops/cosmic-atomic:${FEDORA_VERSION}
+ARG FEDORA_VERSION
+
+COPY --from=build /src/target/release/phasma-shell /src/target/release/phasma-update /usr/bin/
+COPY image/system_files/ /
+
+RUN set -eux; \
+    # Identité : on garde ID=fedora pour que les outils Fedora continuent de fonctionner.
+    sed -i \
+      -e 's/^NAME=.*/NAME="PHASMA"/' \
+      -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"PHASMA Linux (Fedora ${FEDORA_VERSION} COSMIC Atomic)\"/" \
+      -e 's/^VARIANT=.*/VARIANT="PHASMA"/' \
+      -e 's/^VARIANT_ID=.*/VARIANT_ID=phasma/' \
+      /usr/lib/os-release; \
+    # Le minuteur bootc par défaut applique ET redémarre : remplacé par phasma-update.timer.
+    systemctl disable bootc-fetch-apply-updates.timer || true; \
+    systemctl disable rpm-ostreed-automatic.timer || true; \
+    systemctl enable phasma-update.timer; \
+    systemctl --global enable phasma-update-notify.path; \
+    bootc container lint
