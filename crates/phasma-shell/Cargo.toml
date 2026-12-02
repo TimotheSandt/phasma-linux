@@ -13,7 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 phasma-core.workspace = true
-phasma-depth.workspace = true
+phasma-depth = { workspace = true, features = ["download"] }
+phasma-wallpaper = { path = "../phasma-wallpaper" }
 image.workspace = true
 
 [lints]
