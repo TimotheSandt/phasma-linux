@@ -1,0 +1,8 @@
+//! Cœur de PHASMA Linux : logique pure, sans interface ni accès système.
+//!
+//! Ce crate ne dépend d'aucun crate graphique ou Wayland, pour rester testable partout
+//! (CI, conteneur) et partageable entre le shell et les outils.
+
+pub mod jsonpath;
+pub mod trigger;
+pub mod widget;

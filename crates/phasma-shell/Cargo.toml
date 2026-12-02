@@ -1,0 +1,18 @@
+[package]
+name = "phasma-shell"
+description = "Shell PHASMA pour COSMIC (pour l'instant : outils en ligne de commande)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "phasma-shell"
+path = "src/main.rs"
+
+[dependencies]
+phasma-core.workspace = true
+
+[lints]
+workspace = true

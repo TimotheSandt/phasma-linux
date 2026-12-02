@@ -1,0 +1,35 @@
+# CLAUDE.md
+
+**PHASMA Linux** : version Linux de PHASMA (repo Android : `TimotheSandt/Phasma`). Deux parties dans ce dépôt :
+- `crates/` : workspace Rust. `phasma-core` (logique pure : widgets JSON au format Android, JSONPath, conditions de Screen States) et `phasma-shell` (le shell COSMIC ; pour l'instant un outil en ligne de commande).
+- `image/` : image système bootc de la distribution PHASMA (jalon L2, pas encore commencée).
+
+## À lire avant de travailler
+1. `docs/STATUS.md` (ce qui est prouvé), `docs/GAPS.md`, `docs/QUESTIONS.md`.
+2. `docs/MILESTONES.md` et `docs/FEATURES.md` (identifiants `LNX-xx`).
+3. `docs/ARCHITECTURE.md` (crates, couches, choix de la base de distro).
+4. `docs/VISION.md`. Contexte historique : docs « Desktop v1.0 » (concept CustomShell, Tauri) dans les fichiers du projet Claude, `knowledge/`. Ils ne font **pas** foi quand ils contredisent `docs/ARCHITECTURE.md`.
+
+## Commandes (vérifiées le 2026-12-02, Linux, Rust 1.97 stable)
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
+cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json   # 2e argument facultatif : une réponse d'API, affiche les valeurs lues
+```
+
+## Règles Git (méthode de Timothe, identiques au repo Android)
+- `main` : versions validées, **réservée à Timothe**. L'IA ne la modifie jamais.
+- `dev` : intégration, uniquement par PR. Un jalon vit sur `milestone/L<n>` (depuis `dev`) ; branches courtes `feat/`, `fix/`, `chore/`, `docs/` depuis le jalon, PR vers le jalon.
+- L'IA fusionne vers `milestone/*` et `dev` quand CI et revue CodeRabbit sont vertes, sauf si la PR `dev` → `main` du jalon précédent n'est pas fusionnée. Timothe ouvre/fusionne `dev` → `main` (merge commit) et pose le tag.
+- Commits `type(ID): résumé` en français (`ID` = `LNX-xx` ou thème court). Interdits : push forcé, `--no-verify`, réécriture d'historique partagé, secrets, gros binaires (modèles ONNX, ISO).
+
+## Règles de travail
+- Preuve avant case cochée : fichier + symbole + test ou commande de démo + résultat. Sinon « Partiel »/« Absent ».
+- Aucun stub présenté comme fonctionnel : tout manque va dans `docs/GAPS.md`.
+- `phasma-core` n'importe aucun crate graphique, Wayland ou réseau (testable partout). Le format des widgets et des Screen States reste **compatible avec l'app Android** : un changement de format se fait des deux côtés.
+- Décision d'architecture imprévue : `docs/QUESTIONS.md` + demander à Timothe (seulement pour les choix importants).
+
+## Terminé
+`cargo fmt --check`, `clippy -D warnings` et `cargo test` passent en local et en CI ; tests ajoutés pour la logique pure ; ce qui exige un vrai bureau COSMIC (rendu, layer-shell) est noté dans GAPS avec la démo manuelle ; `STATUS.md`/`FEATURES.md` à jour.
