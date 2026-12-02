@@ -293,7 +293,7 @@ mod tests {
 
     const STATUS: &str = r#"{"apiVersion":"org.containers.bootc/v1","kind":"BootcHost",
       "status":{"staged":null,"rollback":null,
-        "booted":{"image":{"image":{"image":"ghcr.io/timothesandt/phasma-linux:stable","transport":"registry"},
+        "booted":{"image":{"image":{"image":"ghcr.io/timothesandt/phasma-linux:latest","transport":"registry"},
           "version":"44.20261201","timestamp":null,"imageDigest":"sha256:aaa"},
           "cachedUpdate":CACHED,"incompatible":false,"pinned":false}}}"#;
 
