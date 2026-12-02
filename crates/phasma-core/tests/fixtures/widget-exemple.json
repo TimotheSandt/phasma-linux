@@ -1,0 +1,20 @@
+{
+  "id": "meteo-paris",
+  "label": "Météo Paris",
+  "api": {
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=48.8566&longitude=2.3522&current=temperature_2m,wind_speed_10m&timezone=Europe%2FParis",
+    "method": "GET",
+    "headers": {},
+    "pollingIntervalSec": 900,
+    "eventIntervalSec": 60
+  },
+  "fields": [
+    { "id": "temperature", "jsonPath": "$.current.temperature_2m", "label": "Température (°C)", "style": { "fontSize": 28, "bold": true } },
+    { "id": "vent", "jsonPath": "$.current.wind_speed_10m", "label": "Vent (km/h)" },
+    { "id": "heure", "jsonPath": "$.current.time", "label": "Mesure" }
+  ],
+  "layouts": {
+    "compact": ["temperature"],
+    "full": ["temperature", "vent", "heure"]
+  }
+}
