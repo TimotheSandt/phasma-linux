@@ -4,7 +4,7 @@ Version Linux de [PHASMA](https://github.com/TimotheSandt/Phasma) : un shell pou
 (fond d'écran découpé en couches de profondeur par IA et animé en parallax, lanceur, widgets
 branchés sur des API, Screen States), puis une distribution dédiée qui se met à jour toute seule.
 
-État : jalon L1 (socle). Voir [`docs/STATUS.md`](docs/STATUS.md) et [`docs/MILESTONES.md`](docs/MILESTONES.md).
+État : L1 (socle) publié en v0.1.0 ; L2 (image système et mises à jour) en cours d'intégration. Voir [`docs/STATUS.md`](docs/STATUS.md) et [`docs/MILESTONES.md`](docs/MILESTONES.md).
 
 ```bash
 cargo test --workspace

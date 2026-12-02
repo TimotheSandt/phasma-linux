@@ -1,0 +1,11 @@
+[Unit]
+Description=PHASMA : propose la mise à jour disponible
+ConditionPathExists=/run/phasma/update-available
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/phasma-update notify
+
+[Install]
+# Contrôle unique à l'ouverture de session : PathChanged= ne voit pas un marqueur créé avant la connexion.
+WantedBy=default.target

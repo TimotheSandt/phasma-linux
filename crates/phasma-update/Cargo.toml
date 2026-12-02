@@ -1,0 +1,21 @@
+[package]
+name = "phasma-update"
+description = "Politique de mise à jour de la distribution PHASMA : automatique, proposée ou manuelle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "phasma-update"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml = "0.9"
+
+[lints]
+workspace = true

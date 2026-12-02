@@ -1,0 +1,10 @@
+[Unit]
+Description=PHASMA : vérification régulière des mises à jour
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

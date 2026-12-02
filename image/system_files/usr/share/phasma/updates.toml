@@ -1,0 +1,4 @@
+# Valeurs livrées avec l'image. Pour changer : sudo phasma-update set-mode <auto|prompt|manual>
+# (écrit /etc/phasma/updates.toml, qui a priorité sur ce fichier).
+mode = "auto"
+flatpak = true
