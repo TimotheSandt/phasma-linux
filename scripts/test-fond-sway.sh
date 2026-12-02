@@ -30,10 +30,11 @@ echo "640 360" >&3
 fond=$!
 # Attendre la première image (calcul de profondeur compris).
 for _ in $(seq 120); do
-  grim "$out/centre.png" 2>/dev/null && "$target/examples/verifier_capture" non-noire "$out/centre.png" && break
+  grim "$out/centre.png" 2>/dev/null && "$target/examples/verifier_capture" balle "$out/centre.png" && break
   kill -0 $fond 2>/dev/null || { cat "$out/fond.log"; exit 1; }
   sleep 0.5
 done
+"$target/examples/verifier_capture" balle "$out/centre.png" || { echo "KO fond jamais affiché"; cat "$out/fond.log"; exit 1; }
 sleep 1
 grim "$out/centre.png"
 echo "0 0" >&3; sleep 2; grim "$out/haut-gauche.png"

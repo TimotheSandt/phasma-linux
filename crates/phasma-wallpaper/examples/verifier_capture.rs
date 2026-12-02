@@ -1,6 +1,7 @@
 //! Outil de test : vérifie des captures d'écran du fond (voir `scripts/test-fond-sway.sh`).
 //!
-//! - `non-noire <capture.png>` : réussit si l'écran n'est plus noir (le fond est affiché).
+//! - `balle <capture.png>` : réussit si la balle rouge de la scène de test est visible (le fond est
+//!   affiché ; sway peint d'abord son propre fond uni).
 //! - `parallax <centre> <haut-gauche> <bas-droite> <retour>` : sur la scène de test
 //!   (`crates/phasma-depth/tests/fixtures/scene.png`), la balle rouge du premier plan doit se
 //!   décaler à l'opposé du pointeur d'environ `max_offset_px` (24 px), puis revenir au centre.
@@ -63,17 +64,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["non-noire", path] => open(path).and_then(|img| {
-            let mean =
-                img.as_raw().iter().map(|v| *v as f64).sum::<f64>() / img.as_raw().len() as f64;
-            if mean > 20.0 {
-                Ok(())
-            } else {
-                Err(String::new())
-            }
-        }),
+        // Échec silencieux : le script appelle ce mode en boucle en attendant le fond.
+        ["balle", path] => {
+            open(path).and_then(|img| ball(&img).map(|_| ()).ok_or_else(String::new))
+        }
         ["parallax", ref rest @ ..] => parallax(rest),
-        _ => Err("usage : verifier_capture non-noire <png> | parallax <4 png>".into()),
+        _ => Err("usage : verifier_capture balle <png> | parallax <4 png>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
