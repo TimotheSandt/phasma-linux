@@ -843,6 +843,99 @@ pub fn apply_all(
     (s, rejected)
 }
 
+/// Comment un état actif s'affiche (même valeurs qu'Android).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DisplayMode {
+    /// L'état remplace les pages d'accueil.
+    #[default]
+    FullReplace,
+    /// Une page de l'état s'ajoute à gauche, les pages d'accueil restent.
+    OverlayLeft,
+}
+
+fn manual_trigger() -> Value {
+    Value::Object(Map::new())
+}
+
+/// Un Screen State sur Linux : un fichier JSON par état
+/// (`~/.config/phasma/states/<id>.json`). `trigger` a le format de `triggerJson` d'Android ;
+/// `apps` et `widgets` remplissent la page de l'état (identifiants `.desktop` et de widgets).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScreenStateDef {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "manual_trigger")]
+    pub trigger: Value,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub display_mode: DisplayMode,
+    #[serde(default)]
+    pub apps: Vec<String>,
+    #[serde(default)]
+    pub widgets: Vec<String>,
+}
+
+impl ScreenStateDef {
+    /// Lit un état ; refuse un id vide ou un nom vide. Un déclencheur illisible est gardé
+    /// (`StateTrigger::Invalid`) : l'état reste activable à la main, comme sur Android.
+    pub fn from_json(text: &str) -> Result<Self, String> {
+        let d: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if d.id.trim().is_empty() {
+            return Err("id vide".into());
+        }
+        if d.name.trim().is_empty() {
+            return Err("nom vide".into());
+        }
+        Ok(d)
+    }
+
+    pub fn trigger(&self) -> StateTrigger {
+        StateTrigger::from_value(&self.trigger)
+    }
+
+    pub fn rule(&self) -> StateRule {
+        StateRule {
+            id: self.id.clone(),
+            trigger: self.trigger(),
+            priority: self.priority,
+        }
+    }
+
+    /// Widgets dont le déclencheur a besoin (à interroger même s'ils ne sont pas affichés).
+    pub fn trigger_widget(&self) -> Option<String> {
+        match self.trigger() {
+            StateTrigger::Api(c) | StateTrigger::Combined(_, c) => Some(c.widget_id),
+            _ => None,
+        }
+    }
+}
+
+/// Résumé lisible d'un déclencheur (ligne de commande, accueil).
+pub fn describe(trigger: &StateTrigger) -> String {
+    let cond = |c: &ApiCondition| format!("{}.{} {} {}", c.widget_id, c.field, c.operator, c.value);
+    let time = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+    let sched = |s: &Schedule| {
+        s.slots
+            .iter()
+            .map(|sl| {
+                let days: Vec<&str> = sl.days.iter().map(|d| &d.name()[..3]).collect();
+                format!("{} {}-{}", days.join(","), time(sl.start), time(sl.end))
+            })
+            .collect::<Vec<_>>()
+            .join(" ; ")
+    };
+    match trigger {
+        StateTrigger::Manual => "manuel".into(),
+        StateTrigger::Api(c) => format!("si {}", cond(c)),
+        StateTrigger::Scheduled(s) => format!("planning {}", sched(s)),
+        StateTrigger::Combined(s, c) => format!("planning {} et si {}", sched(s), cond(c)),
+        StateTrigger::Invalid(r) => format!("déclencheur illisible ({r})"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1226,6 +1319,34 @@ mod tests {
             decide(&states, &signals, &e2, 1005, 1000),
             [EngineCommand::EndSuspended("api".into())]
         );
+    }
+
+    #[test]
+    fn state_files() {
+        let d = ScreenStateDef::from_json(
+            r#"{"id":"course","name":"Course F1","priority":5,"displayMode":"OVERLAY_LEFT",
+                "trigger":{"type":"combined","slots":[{"days":["SUNDAY"],"start":"13:30","end":"16:00"}],
+                           "condition":{"widgetId":"f1","field":"statut","operator":"eq","value":"live"}},
+                "apps":["f1tv"],"widgets":["f1"]}"#,
+        )
+        .unwrap();
+        assert_eq!(d.display_mode, DisplayMode::OverlayLeft);
+        assert!(d.trigger().is_automatic());
+        assert_eq!(d.trigger_widget().as_deref(), Some("f1"));
+        assert_eq!(d.rule().priority, 5);
+        assert_eq!(
+            describe(&d.trigger()),
+            "planning SUN 13:30-16:00 et si f1.statut eq live"
+        );
+        let manual = ScreenStateDef::from_json(r#"{"id":"jeu","name":"Jeu"}"#).unwrap();
+        assert_eq!(manual.trigger(), StateTrigger::Manual);
+        assert_eq!(manual.display_mode, DisplayMode::FullReplace);
+        // Déclencheur illisible : l'état reste, le déclencheur est ignoré.
+        let bad =
+            ScreenStateDef::from_json(r#"{"id":"x","name":"X","trigger":{"type":"?"}}"#).unwrap();
+        assert!(matches!(bad.trigger(), StateTrigger::Invalid(_)));
+        assert!(ScreenStateDef::from_json(r#"{"id":"","name":"X"}"#).is_err());
+        assert!(ScreenStateDef::from_json(r#"{"id":"x","name":"X","couleur":1}"#).is_err());
     }
 
     #[test]

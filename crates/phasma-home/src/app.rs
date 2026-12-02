@@ -25,7 +25,15 @@ use phasma_core::pages::Home;
 use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
-use crate::{FetchFn, Flags, LaunchFn, ReloadFn, SaveFn, Tile, WidgetCard, WidgetValues};
+use phasma_core::states::{
+    self, DeactivationReason, DisplayMode, EngineCommand, EngineState, ScreenStateDef, Transition,
+    TriggerDebouncer,
+};
+
+use crate::{
+    FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, SaveEngineFn, SaveFn, Tile,
+    WidgetCard, WidgetReading,
+};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -59,15 +67,24 @@ struct Surface {
     /// Nom de l'écran (`eDP-1`), pour le fond.
     name: String,
     page: usize,
+    /// Page de gauche montrée (1 = la plus proche de l'accueil) ; 0 : pages d'accueil.
+    left: usize,
     size: Size,
     pager: WheelPager,
     mode: Mode,
 }
 
+/// Une page à gauche de l'accueil : l'état actif en mode « à gauche », ou un état en pause.
+#[derive(Debug, Clone, PartialEq)]
+enum LeftPage {
+    Active(String),
+    Suspended(String),
+}
+
 /// État d'un widget à l'écran.
 #[derive(Default)]
 struct WidgetState {
-    values: Option<WidgetValues>,
+    values: Option<WidgetReading>,
     error: Option<String>,
     /// Instant (s depuis le démarrage) du dernier résultat.
     last: Option<f64>,
@@ -76,6 +93,14 @@ struct WidgetState {
 
 struct HomeApp {
     core: Core,
+    states: Vec<ScreenStateDef>,
+    engine: EngineState,
+    save_engine: SaveEngineFn,
+    reload_engine: ReloadEngineFn,
+    reload_states: ReloadStatesFn,
+    debouncer: TriggerDebouncer,
+    /// Dernière évaluation des déclencheurs (s depuis le démarrage).
+    last_eval: Option<f64>,
     widgets: HashMap<String, WidgetCard>,
     fetch: FetchFn,
     widget_states: HashMap<String, WidgetState>,
@@ -100,7 +125,11 @@ enum Message {
     CursorLeft(SurfaceId),
     Resized(SurfaceId, Size),
     Tick,
-    WidgetData(String, Result<WidgetValues, String>),
+    WidgetData(String, Result<WidgetReading, String>),
+    /// Action de l'utilisateur sur les Screen States (boutons des pages d'état).
+    StateCmd(SurfaceId, EngineCommand),
+    /// Aller à une page de gauche (1 = la plus proche de l'accueil), 0 = pages d'accueil.
+    GoLeft(SurfaceId, usize),
     SetMode(SurfaceId, Mode),
     AddApp(SurfaceId, String),
     RemoveApp(SurfaceId, String),
@@ -120,6 +149,223 @@ impl HomeApp {
 
     fn installed(&self) -> HashSet<&str> {
         self.tiles.keys().map(String::as_str).collect()
+    }
+
+    fn state(&self, id: &str) -> Option<&ScreenStateDef> {
+        self.states.iter().find(|d| d.id == id)
+    }
+
+    /// État actif qui remplace les pages d'accueil (mode `FULL_REPLACE`).
+    fn replacing_state(&self) -> Option<&ScreenStateDef> {
+        let a = self.engine.active.as_ref()?;
+        self.state(&a.state_id)
+            .filter(|d| d.display_mode == DisplayMode::FullReplace)
+    }
+
+    /// Pages de gauche, de la plus proche de l'accueil à la plus lointaine.
+    fn left_pages(&self) -> Vec<LeftPage> {
+        let mut out = Vec::new();
+        if let Some(a) = &self.engine.active
+            && self
+                .state(&a.state_id)
+                .is_some_and(|d| d.display_mode == DisplayMode::OverlayLeft)
+        {
+            out.push(LeftPage::Active(a.state_id.clone()));
+        }
+        out.extend(
+            self.engine
+                .suspended
+                .iter()
+                .rev()
+                .filter(|e| self.state(&e.state_id).is_some())
+                .map(|e| LeftPage::Suspended(e.state_id.clone())),
+        );
+        out
+    }
+
+    fn clamp_left(&mut self) {
+        let max = self.left_pages().len();
+        for s in self.surfaces.values_mut() {
+            s.left = s.left.min(max);
+        }
+    }
+
+    /// Évalue les déclencheurs et applique les décisions (comme l'évaluateur d'Android).
+    fn evaluate(&mut self) {
+        use chrono::{Datelike, Timelike};
+        let mono = (self.start.elapsed().as_millis()).min(i64::MAX as u128) as i64;
+        self.last_eval = Some(self.start.elapsed().as_secs_f64());
+        let local = chrono::Local::now();
+        let day = states::Weekday::from_index(local.weekday().num_days_from_monday());
+        let minute = (local.hour() * 60 + local.minute()) as u16;
+        let mut values: states::WidgetValues = HashMap::new();
+        for (id, st) in &self.widget_states {
+            if let Some(r) = &st.values {
+                values.insert(id.clone(), r.fields.clone());
+            }
+        }
+        let ids: std::collections::BTreeSet<String> =
+            self.states.iter().map(|d| d.id.clone()).collect();
+        self.debouncer.retain(&ids);
+        let mut signals = HashMap::new();
+        let rules: Vec<states::StateRule> = self.states.iter().map(ScreenStateDef::rule).collect();
+        for r in &rules {
+            let raw = states::signal(&r.trigger, &values, day, minute);
+            if let Some(sig) = self.debouncer.update(&r.id, &r.trigger, raw, mono) {
+                signals.insert(r.id.clone(), sig);
+            }
+        }
+        let commands = states::decide(
+            &rules,
+            &signals,
+            &self.engine,
+            mono,
+            TriggerDebouncer::SUSPENDED_END_GRACE_MS,
+        );
+        if commands.is_empty() {
+            return;
+        }
+        let (next, _) = states::apply_all(&self.engine, &commands, epoch_ms());
+        if next != self.engine {
+            match (self.save_engine)(&next) {
+                Ok(()) => self.error = None,
+                Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
+            }
+            self.engine = next;
+            self.clamp_left();
+        }
+    }
+
+    /// Commande de l'utilisateur (boutons des pages d'état).
+    fn user_command(&mut self, cmd: &EngineCommand) {
+        match states::reduce(&self.engine, cmd, epoch_ms()) {
+            Transition::Applied(next) => match (self.save_engine)(&next) {
+                Ok(()) => {
+                    self.engine = next;
+                    self.error = None;
+                }
+                Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
+            },
+            Transition::Unchanged => {}
+            Transition::Rejected(r) => self.error = Some(format!("Refusé : {r:?}")),
+        }
+    }
+
+    /// Page d'un Screen State : nom, déclencheur, boutons, apps et widgets de l'état.
+    fn state_page(
+        &self,
+        id: SurfaceId,
+        d: &ScreenStateDef,
+        page: &LeftPage,
+    ) -> Element<'_, Message> {
+        let mut buttons: Vec<Element<'_, Message>> = Vec::new();
+        let mut subtitle = states::describe(&d.trigger());
+        match page {
+            LeftPage::Active(_) => {
+                buttons.push(
+                    button::standard("Mettre en pause")
+                        .on_press(Message::StateCmd(id, EngineCommand::SuspendActive))
+                        .into(),
+                );
+                buttons.push(
+                    button::destructive("Désactiver")
+                        .on_press(Message::StateCmd(
+                            id,
+                            EngineCommand::Deactivate(DeactivationReason::Manual),
+                        ))
+                        .into(),
+                );
+            }
+            LeftPage::Suspended(sid) => {
+                let still = self
+                    .engine
+                    .suspended
+                    .iter()
+                    .any(|e| &e.state_id == sid && e.event_still_active)
+                    && d.trigger().is_automatic();
+                subtitle = format!(
+                    "En pause{} · {subtitle}",
+                    if still {
+                        " · l'évènement continue"
+                    } else {
+                        ""
+                    }
+                );
+                buttons.push(
+                    button::suggested("Reprendre")
+                        .on_press(Message::StateCmd(
+                            id,
+                            EngineCommand::Resume {
+                                state_id: sid.clone(),
+                                ends_with_event: d.trigger().is_automatic(),
+                            },
+                        ))
+                        .into(),
+                );
+                buttons.push(
+                    button::destructive("Retirer")
+                        .on_press(Message::StateCmd(
+                            id,
+                            EngineCommand::DismissSuspended(sid.clone()),
+                        ))
+                        .into(),
+                );
+            }
+        }
+        let header = widget::row::with_children(
+            std::iter::once(
+                widget::column::with_children(vec![
+                    text(d.name.clone())
+                        .size(32)
+                        .font(cosmic::font::bold())
+                        .into(),
+                    text(subtitle).size(13).into(),
+                ])
+                .width(Length::Fill)
+                .into(),
+            )
+            .chain(buttons)
+            .collect::<Vec<_>>(),
+        )
+        .spacing(12)
+        .align_y(Alignment::Center);
+        let installed = self.installed();
+        let tiles: Vec<Element<'_, Message>> = d
+            .apps
+            .iter()
+            .filter(|a| installed.contains(a.as_str()))
+            .map(|a| self.tile(a, Some(Message::Launch(a.clone())), None))
+            .collect();
+        let cards: Vec<Element<'_, Message>> =
+            d.widgets.iter().filter_map(|w| self.card(w)).collect();
+        let width = self.surfaces.get(&id).map_or(800.0, |s| s.size.width);
+        let mut row = widget::row::with_capacity(2).spacing(SPACING).push(
+            container(self.grid(
+                tiles,
+                width
+                    - if cards.is_empty() {
+                        0.0
+                    } else {
+                        WIDGET_WIDTH + SPACING
+                    },
+            ))
+            .width(Length::Fill),
+        );
+        if !cards.is_empty() {
+            row = row.push(widget::column::with_children(cards).spacing(SPACING));
+        }
+        container(widget::column::with_children(vec![header.into(), row.into()]).spacing(SPACING))
+            .padding(16)
+            .class(cosmic::theme::Container::custom(|_| container::Style {
+                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.35))),
+                text_color: Some(Color::WHITE),
+                border: Border {
+                    radius: 20.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }))
+            .into()
     }
 
     fn page_of(&self, id: SurfaceId) -> Option<usize> {
@@ -153,7 +399,20 @@ impl HomeApp {
     fn refresh_widgets(&mut self) -> cosmic::app::Task<Message> {
         let now = self.start.elapsed().as_secs_f64();
         let mut tasks = Vec::new();
-        for id in self.home.all_widgets() {
+        let mut wanted: Vec<String> = self
+            .home
+            .all_widgets()
+            .into_iter()
+            .map(String::from)
+            .collect();
+        for d in &self.states {
+            wanted.extend(d.widgets.iter().cloned());
+            wanted.extend(d.trigger_widget());
+        }
+        wanted.sort();
+        wanted.dedup();
+        for id in &wanted {
+            let id = id.as_str();
             let Some(card) = self.widgets.get(id) else {
                 continue;
             };
@@ -189,8 +448,8 @@ impl HomeApp {
             .spacing(4)
             .push(text(card.label.clone()).size(15).font(cosmic::font::bold()));
         match st.and_then(|s| s.values.as_ref()) {
-            Some(values) => {
-                for (label, value) in values {
+            Some(reading) => {
+                for (label, value) in &reading.display {
                     col = col.push(
                         widget::row::with_children(vec![
                             text(label.clone()).size(13).width(Length::Fill).into(),
@@ -360,6 +619,7 @@ impl HomeApp {
                         size: Size::ZERO,
                         pager: WheelPager::default(),
                         mode: Mode::Normal,
+                        left: 0,
                     },
                 );
                 cosmic::task::message(cosmic::Action::Surface(
@@ -434,6 +694,13 @@ impl cosmic::Application for HomeApp {
         });
         let app = Self {
             core,
+            states: flags.states,
+            engine: flags.engine,
+            save_engine: flags.save_engine,
+            reload_engine: flags.reload_engine,
+            reload_states: flags.reload_states,
+            debouncer: TriggerDebouncer::new(TriggerDebouncer::DEBOUNCE_MS),
+            last_eval: None,
             widgets: flags.widgets,
             fetch: flags.fetch,
             widget_states: HashMap::new(),
@@ -543,16 +810,25 @@ impl cosmic::Application for HomeApp {
                     && page < self.home.pages.len()
                 {
                     s.page = page;
+                    s.left = 0;
                     self.error = None;
                 }
             }
             Message::Wheel(id, lines) => {
                 let now = self.start.elapsed().as_secs_f64();
+                let left_count = self.left_pages().len();
+                let replaced = self.replacing_state().is_some();
                 let pages = &self.home;
                 if let Some(s) = self.surfaces.get_mut(&id)
                     && let Some(forward) = s.pager.scroll(lines, now)
                 {
-                    s.page = pages.neighbour(s.page, forward);
+                    (s.left, s.page) = model::scroll_position(
+                        s.left,
+                        s.page,
+                        forward,
+                        left_count,
+                        if replaced { 1 } else { pages.pages.len() },
+                    );
                     self.error = None;
                 }
             }
@@ -589,7 +865,34 @@ impl cosmic::Application for HomeApp {
                         s.page = s.page.min(last);
                     }
                 }
+                if let Some(states) = (self.reload_states)() {
+                    self.states = states;
+                }
+                if let Some(engine) = (self.reload_engine)() {
+                    self.engine = engine;
+                    self.clamp_left();
+                }
+                let now = self.start.elapsed().as_secs_f64();
+                if self
+                    .last_eval
+                    .is_none_or(|t| (now - t) * 1000.0 >= TriggerDebouncer::TICK_MS as f64)
+                {
+                    self.evaluate();
+                }
                 return self.refresh_widgets();
+            }
+            Message::StateCmd(id, cmd) => {
+                self.user_command(&cmd);
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.left = 0;
+                }
+                self.clamp_left();
+            }
+            Message::GoLeft(id, k) => {
+                let max = self.left_pages().len();
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.left = k.min(max);
+                }
             }
             Message::WidgetData(id, result) => {
                 let now = self.start.elapsed().as_secs_f64();
@@ -604,6 +907,8 @@ impl cosmic::Application for HomeApp {
                     // Les dernières valeurs restent affichées, avec l'erreur en dessous.
                     Err(e) => st.error = Some(e),
                 }
+                // Nouvelles données : les déclencheurs d'API sont réévalués tout de suite.
+                self.evaluate();
             }
         }
         cosmic::app::Task::none()
@@ -618,10 +923,21 @@ impl cosmic::Application for HomeApp {
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
         };
-        if s.mode == Mode::Drawer {
+        if s.mode == Mode::Drawer && s.left == 0 && self.replacing_state().is_none() {
             return self.drawer(id, s);
         }
-        let edit = s.mode == Mode::Edit;
+        let left_pages = self.left_pages();
+        // Page d'état montrée à la place des apps : page de gauche, ou état qui remplace l'accueil.
+        let state_shown: Option<(&ScreenStateDef, LeftPage)> = if s.left > 0 {
+            left_pages.get(s.left - 1).and_then(|p| {
+                let (LeftPage::Active(sid) | LeftPage::Suspended(sid)) = p;
+                self.state(sid).map(|d| (d, p.clone()))
+            })
+        } else {
+            self.replacing_state()
+                .map(|d| (d, LeftPage::Active(d.id.clone())))
+        };
+        let edit = s.mode == Mode::Edit && state_shown.is_none();
         let installed = self.installed();
         let apps = self.home.visible_apps(s.page, &installed);
         let cards: Vec<Element<'_, Message>> = self
@@ -646,24 +962,41 @@ impl cosmic::Application for HomeApp {
             })
             .collect();
         let grid = self.grid(tiles, s.size.width - widgets_width);
-        let mut bar: Vec<Element<'_, Message>> = vec![
-            button::standard("Apps")
-                .on_press(Message::SetMode(id, Mode::Drawer))
-                .into(),
-        ];
-        let dots = widget::row::with_children(
-            (0..self.home.pages.len())
-                .map(|i| {
-                    let mark = if i == s.page { "●" } else { "○" };
-                    button::custom(text(mark).size(18))
-                        .class(cosmic::theme::Button::Icon)
-                        .padding([4, 8])
-                        .on_press(Message::GoTo(id, i))
-                        .into()
-                })
-                .collect::<Vec<_>>(),
-        )
-        .spacing(4);
+        // « Apps » et « Modifier » agissent sur les pages d'accueil : cachés sur une page d'état.
+        let mut bar: Vec<Element<'_, Message>> = Vec::new();
+        if state_shown.is_none() {
+            bar.push(
+                button::standard("Apps")
+                    .on_press(Message::SetMode(id, Mode::Drawer))
+                    .into(),
+            );
+        }
+        let mut marks: Vec<Element<'_, Message>> = (1..=left_pages.len())
+            .rev()
+            .map(|k| {
+                let mark = if s.left == k { "◆" } else { "◇" };
+                button::custom(text(mark).size(18))
+                    .class(cosmic::theme::Button::Icon)
+                    .padding([4, 8])
+                    .on_press(Message::GoLeft(id, k))
+                    .into()
+            })
+            .collect();
+        let replaced = self.replacing_state().is_some();
+        let home_pages = if replaced { 1 } else { self.home.pages.len() };
+        marks.extend((0..home_pages).map(|i| {
+            let mark = if s.left == 0 && (replaced || i == s.page) {
+                "●"
+            } else {
+                "○"
+            };
+            button::custom(text(mark).size(18))
+                .class(cosmic::theme::Button::Icon)
+                .padding([4, 8])
+                .on_press(Message::GoTo(id, i))
+                .into()
+        }));
+        let dots = widget::row::with_children(marks).spacing(4);
         bar.push(dots.into());
         if edit {
             bar.push(
@@ -681,7 +1014,7 @@ impl cosmic::Application for HomeApp {
                     .on_press(Message::SetMode(id, Mode::Normal))
                     .into(),
             );
-        } else {
+        } else if state_shown.is_none() {
             bar.push(
                 button::standard("Modifier")
                     .on_press(Message::SetMode(id, Mode::Edit))
@@ -691,12 +1024,18 @@ impl cosmic::Application for HomeApp {
         let bar = widget::row::with_children(bar)
             .spacing(12)
             .align_y(Alignment::Center);
-        let mut top = widget::row::with_capacity(2)
-            .push(container(grid).width(Length::Fill))
-            .spacing(SPACING);
-        if !cards.is_empty() {
-            top = top.push(widget::column::with_children(cards).spacing(SPACING));
-        }
+        let top: Element<'_, Message> = match &state_shown {
+            Some((d, page)) => self.state_page(id, d, page),
+            None => {
+                let mut top = widget::row::with_capacity(2)
+                    .push(container(grid).width(Length::Fill))
+                    .spacing(SPACING);
+                if !cards.is_empty() {
+                    top = top.push(widget::column::with_children(cards).spacing(SPACING));
+                }
+                top.into()
+            }
+        };
         let mut body = widget::column::with_capacity(3)
             .push(
                 container(top)
@@ -713,4 +1052,11 @@ impl cosmic::Application for HomeApp {
             .height(Length::Fill)
             .into()
     }
+}
+
+/// Instant présent en ms (horloge murale), pour `activatedAt` / `suspendedAt`.
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }

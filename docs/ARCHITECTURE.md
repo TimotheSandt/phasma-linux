@@ -41,3 +41,14 @@ Règle de couches : `phasma-core` en bas, importé par tous, n'importe aucun aut
   - **Manuelle** : aucune vérification automatique, l'utilisateur lance la mise à jour lui-même.
 - Sur le PC : `bootc` télécharge la nouvelle image en arrière-plan et l'applique au redémarrage ; l'image précédente reste disponible pour revenir en arrière. Les apps Flatpak se mettent à jour seules.
 - ISO d'installation produite par `bootc-image-builder` (jalon L6).
+
+## Screen States (L5)
+Moteur porté d'Android (`phasma_core::states`, mêmes règles que `screenstates/` d'Android v0.10). Un état par fichier `~/.config/phasma/states/<id>.json` :
+```json
+{"id": "course", "name": "Course F1", "priority": 5, "displayMode": "OVERLAY_LEFT",
+ "trigger": {"type": "combined",
+             "slots": [{"days": ["SUNDAY"], "start": "13:30", "end": "16:00"}],
+             "condition": {"widgetId": "f1", "field": "statut", "operator": "eq", "value": "live"}},
+ "apps": ["f1tv"], "widgets": ["f1"]}
+```
+`trigger` a exactement le format de `ScreenStateEntity.triggerJson` d'Android (`manual`, `api`, `schedule`, `combined` ; `{}` = manuel). `widgetId` et `field` désignent un widget installé et l'`id` d'un de ses champs. L'état du moteur (actif, pile des états en pause, refus) est dans `$XDG_STATE_HOME/phasma/screen-states.json`. L'accueil évalue les déclencheurs (anti-rebond 30 s, toutes les 30 s et à chaque donnée) et applique les décisions ; `phasma-shell state …` agit comme l'utilisateur.

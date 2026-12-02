@@ -107,14 +107,25 @@ impl Permissions {
 
 /// Champs à afficher, dans l'ordre du layout complet (sinon l'ordre des champs) : (libellé,
 /// valeur lue ou « — »).
-pub fn values(w: &WidgetDefinition, response: &str) -> Result<Vec<(String, String)>, String> {
+#[cfg(test)]
+fn values(w: &WidgetDefinition, response: &str) -> Result<Vec<(String, String)>, String> {
+    reading(w, response).map(|r| r.display)
+}
+
+/// Lecture complète : champs affichés et valeur de chaque champ (pour les Screen States).
+pub fn reading(w: &WidgetDefinition, response: &str) -> Result<phasma_home::WidgetReading, String> {
     let out = w.extract(response).map_err(|e| e.to_string())?;
+    let fields = w
+        .fields
+        .iter()
+        .map(|f| (f.id.clone(), out.values.get(&f.id).cloned().flatten()))
+        .collect();
     let order: Vec<&str> = if w.layouts.full.is_empty() {
         w.fields.iter().map(|f| f.id.as_str()).collect()
     } else {
         w.layouts.full.iter().map(String::as_str).collect()
     };
-    Ok(order
+    let display = order
         .into_iter()
         .filter_map(|id| w.fields.iter().find(|f| f.id == id))
         .map(|f| {
@@ -124,16 +135,17 @@ pub fn values(w: &WidgetDefinition, response: &str) -> Result<Vec<(String, Strin
                 v.unwrap_or_else(|| "—".into()),
             )
         })
-        .collect())
+        .collect();
+    Ok(phasma_home::WidgetReading { display, fields })
 }
 
 /// Appelle l'API d'un widget et lit ses valeurs.
 pub fn fetch_values(
     w: &WidgetDefinition,
     allow_local: bool,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<phasma_home::WidgetReading, String> {
     let body = phasma_net::fetch(&w.api, allow_local).map_err(|e| e.to_string())?;
-    values(w, &body)
+    reading(w, &body)
 }
 
 #[cfg(test)]
@@ -179,6 +191,13 @@ mod tests {
         assert_eq!(v.len(), 3);
         let missing = values(&w, r#"{"current": {}}"#).unwrap();
         assert_eq!(missing[0].1, "—");
+        // Valeurs brutes par champ, pour les déclencheurs : absente = None.
+        let r = reading(&w, REPONSE).unwrap();
+        assert_eq!(r.fields["temperature"].as_deref(), Some("7.0"));
+        assert_eq!(
+            reading(&w, r#"{"current": {}}"#).unwrap().fields["vent"],
+            None
+        );
     }
 
     #[test]

@@ -28,7 +28,7 @@ mkdir -p "$run/systeme"
 for d in icons vulkan glvnd egl; do
   [ -e "/usr/share/$d" ] && ln -s "/usr/share/$d" "$run/systeme/$d"
 done
-export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/systeme
+export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/systeme XDG_STATE_HOME=$run/state
 mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/phasma"
 for app in a b; do
   printf '[Desktop Entry]\nType=Application\nName=Témoin %s\nIcon=utilities-terminal\nExec=sh -c "echo %s > %s/lance-%s"\n' \
@@ -149,3 +149,27 @@ pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
 PY
 echo "OK « Retirer la page » : la page vide est retirée"
+echo "831 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1   # « Terminé »
+
+# 7. Screen State manuel qui remplace l'accueil : activé en ligne de commande, mis en pause d'un clic.
+printf '{"id":"jeu","name":"Soirée jeu","apps":["temoin-a"],"widgets":["meteo-test"]}\n' > "$run/jeu.json"
+"$target/phasma-shell" state-add "$run/jeu.json" > /dev/null
+"$target/phasma-shell" state activate jeu > /dev/null
+sleep 3; grim "$out/etat-actif.png"
+echo "1062 119" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+"$target/phasma-shell" states > "$out/etats.txt"
+grep -q "Soirée jeu.*\[en pause\]" "$out/etats.txt" || { echo "KO « Mettre en pause »"; cat "$out/etats.txt"; exit 1; }
+echo "OK Screen State manuel : affiché à la place de l'accueil, mis en pause d'un clic"
+
+# 8. Screen State automatique (température du widget > 5), affiché en page de gauche.
+printf '{"id":"chaud","name":"Il fait doux","priority":1,"displayMode":"OVERLAY_LEFT","trigger":{"type":"api","condition":{"widgetId":"meteo-test","field":"temperature","operator":"gt","value":"5"}},"apps":["temoin-b"]}\n' > "$run/chaud.json"
+"$target/phasma-shell" state-add "$run/chaud.json" > /dev/null
+# Anti-rebond de 30 s, réévaluation toutes les 30 s : au plus ~65 s.
+for _ in $(seq 90); do
+  "$target/phasma-shell" states > "$out/etats.txt" 2>/dev/null
+  grep -q "Il fait doux.*\[ACTIF\]" "$out/etats.txt" && break
+  sleep 1
+done
+grep -q "Il fait doux.*\[ACTIF\]" "$out/etats.txt" || { echo "KO déclencheur d'API"; cat "$out/etats.txt" "$out/accueil.log"; exit 1; }
+echo "640 500" >&3; echo "molette -1" >&3; sleep 1; echo "molette -1" >&3; sleep 1; grim "$out/etat-gauche.png"
+echo "OK Screen State automatique : activé par la valeur du widget (anti-rebond compris)"
