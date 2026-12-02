@@ -38,6 +38,7 @@ podman build -f image/Containerfile -t phasma-linux .   # image système (non v�
 
 ## Revue de code
 - Chaque PR vers `main`, `dev` ou `milestone/**` (hors brouillon) est revue par Claude : `.github/workflows/claude-review.yml` (action `anthropics/claude-code-action`, secret `CLAUDE_CODE_OAUTH_TOKEN`, abonnement de Timothe). CodeRabbit n'est plus utilisé.
+- Les commentaires sont signés `claude-review[bot]` (app GitHub de Timothe : variable `CLAUDE_REVIEW_CLIENT_ID`, secret `CLAUDE_REVIEW_PRIVATE_KEY`), ou `github-actions[bot]` si l'app n'est pas configurée.
 - La revue publie des commentaires en ligne et une synthèse « Revue Claude » (job `revue`). Attendre la fin de ce job et des jobs CI, puis un seul tri : corriger maintenant / jalon ultérieur / désaccord argumenté.
 - `@claude` dans un commentaire de revue relance Claude sur la PR (job `mention`). Dans un commentaire de conversation, il ne répond qu'une fois le workflow présent sur `main` (limite GitHub : `issue_comment` lit `main`).
 
