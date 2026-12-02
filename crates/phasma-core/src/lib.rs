@@ -3,6 +3,10 @@
 //! Ce crate ne dépend d'aucun crate graphique ou Wayland, pour rester testable partout
 //! (CI, conteneur) et partageable entre le shell et les outils.
 
+pub mod apps;
+pub mod hosts;
 pub mod jsonpath;
+pub mod pages;
+pub mod pointer;
 pub mod trigger;
 pub mod widget;

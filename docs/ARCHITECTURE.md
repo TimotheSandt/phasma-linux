@@ -19,7 +19,11 @@ Le bureau PHASMA a **plusieurs pages**, comme l'écran d'accueil Android : chaqu
 - `phasma-shell` : binaire. Assemble l'interface (à venir) et les outils en ligne de commande.
 - `phasma-depth` : estimation de profondeur MiDaS (fonctionnalité `midas`, tract), téléchargement vérifié du modèle (fonctionnalité `download`), découpe en couches avec remplissage de l'arrière-plan, calcul du parallax. Aucune dépendance Wayland : testable partout.
 - `phasma-wallpaper` : le fond d'écran à l'écran (smithay-client-toolkit + wgpu). Seul crate du workspace autorisé à contenir du code `unsafe` (`unsafe_code = "deny"` au lieu de `forbid`), pour un seul bloc commenté : donner la surface Wayland à wgpu.
-- À venir : `phasma-net` (appels d'API des widgets).
+- `phasma-home` : la page d'accueil (libcosmic). Une surface layer-shell « bottom » par écran, transparente, au-dessus du fond. Reçoit les apps et les pages du shell (pas de lecture de fichiers elle-même), et transmet le pointeur au fond.
+- `phasma-net` : appels d'API des widgets (ureq, certificats du système), avec les garde-fous de G-12 : réseau local refusé sans accord, pas de redirection, délais et taille bornés, aucun secret dans les messages. Le choix « réseau local autorisé » est propre à la machine (`~/.config/phasma/widgets.toml`), hors du format JSON partagé avec Android.
+
+## Accueil et fond : qui reçoit la souris (L4)
+Sous COSMIC, la surface posée au-dessus du fond sur la couche « bottom » reçoit toute la souris du bureau (c'est le cas des icônes de cosmic-files, puis de l'accueil PHASMA). Le fond (couche « background ») ne la voit donc jamais. L'accueil envoie la position du pointeur au fond par un socket Unix datagramme, `$XDG_RUNTIME_DIR/phasma-pointer.sock`, au format texte de `phasma_core::pointer` (`P <écran> x y largeur hauteur`, `L <écran>`). Le fond garde aussi le pointeur direct (compositeurs sans couche au-dessus, comme sway nu). Deux processus séparés : le fond peut redémarrer sans l'accueil, et inversement.
 
 Règle de couches : `phasma-core` en bas, importé par tous, n'importe aucun autre crate du workspace.
 

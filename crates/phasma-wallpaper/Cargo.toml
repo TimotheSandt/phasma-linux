@@ -11,7 +11,9 @@ publish.workspace = true
 phasma-depth = { path = "../phasma-depth", default-features = false }
 image.workspace = true
 thiserror.workspace = true
-smithay-client-toolkit = { version = "0.21", default-features = false }
+# `calloop` : une seule boucle pour Wayland et le socket du pointeur envoyé par l'accueil.
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }
+phasma-core = { path = "../phasma-core" }
 # `system` : libwayland-client, nécessaire pour donner les pointeurs bruts à wgpu.
 wayland-client = { version = "0.31", features = ["system"] }
 raw-window-handle = "0.6"
