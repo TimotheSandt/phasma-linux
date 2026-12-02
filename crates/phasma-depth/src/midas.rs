@@ -18,6 +18,9 @@ pub const MODEL_URL: &str =
     "https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx";
 /// Empreinte SHA-256 du fichier officiel (vérifiée le 2026-12-02).
 pub const MODEL_SHA256: &str = "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58";
+
+/// Taille exacte du fichier officiel, en octets.
+pub const MODEL_BYTES: u64 = 66_764_249;
 /// Taille d'entrée du modèle « small ».
 pub const INPUT_SIZE: u32 = 256;
 
