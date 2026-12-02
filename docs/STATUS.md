@@ -35,5 +35,6 @@ Le travail se fait sur le pop-os de Timothe (vrai bureau COSMIC).
 - `dev` : L3 (PR #23). PR `dev` → `main` (v0.3.0) à ouvrir par Timothe.
 - `milestone/L4` : L4 terminé côté code (PR #24 à #28 et fin de jalon). PR `milestone/L4` → `dev` ouverte, à fusionner après la publication de v0.3.0 sur `main` (règle de la méthode).
 - `milestone/L5` (part de `milestone/L4`) : L5 terminé côté code (PR #31, #32 et fin de jalon). PR vers `dev` à ouvrir une fois L4 fusionné dans `dev`, pour ne pas mélanger les deux jalons dans une même revue.
+- `milestone/L6` (part de `milestone/L5`) : L6 terminé côté code (PR #34 et fin de jalon). Les jalons L4, L5 et L6 partent vers `dev` l'un après l'autre, chacun après la publication du précédent sur `main`.
 - Démo complète sans écran : `scripts/test-accueil-sway.sh` (fond, accueil, clic, molette, widget, « Afficher dans le dossier », modifications à la souris, Screen States manuel et automatique).
 - Points de revue reportés : G-14.
