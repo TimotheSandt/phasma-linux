@@ -6,7 +6,7 @@
 | LNX-02 | Extraction JSONPath (même sous-ensemble qu'Android) | L1 | Fait |
 | LNX-03 | Conditions de déclenchement (`eq`, `gt`, `lt`, `contains`) | L1 | Fait |
 | LNX-04 | CI : format, clippy, tests | L1 | Fait |
-| LNX-10 | Image bootc COSMIC Atomic + build quotidien | L2 | Partiel (construite en CI ; publication sur GHCR et démarrage réel non vérifiés) |
+| LNX-10 | Image bootc COSMIC Atomic + build quotidien | L2 | Partiel (construite en CI et publiée sur GHCR, publique ; build quotidien et démarrage réel pas encore vus) |
 | LNX-11 | Mises à jour automatiques + retour arrière | L2 | Partiel (logique testée, pas vérifiée sur un vrai système ; le retour arrière est celui de bootc, `bootc rollback` ou l'entrée précédente au démarrage, sans code PHASMA) |
 | LNX-12 | Réglage des mises à jour : automatiques / proposées (notification, l'utilisateur accepte) / manuelles | L2 | Partiel (logique testée, pas vérifiée sur un vrai système) |
 | LNX-20 | Fond parallax layer-shell | L3 | Partiel (affiché sur un vrai bureau COSMIC, échelle 150 % gérée ; parallax vérifié sous sway en CI ; sur COSMIC, la souris est captée par les icônes du bureau, à régler en L4 : G-10) |
