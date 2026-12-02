@@ -22,8 +22,13 @@ cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widg
 ## Règles Git (méthode de Timothe, identiques au repo Android)
 - `main` : versions validées, **réservée à Timothe**. L'IA ne la modifie jamais.
 - `dev` : intégration, uniquement par PR. Un jalon vit sur `milestone/L<n>` (depuis `dev`) ; branches courtes `feat/`, `fix/`, `chore/`, `docs/` depuis le jalon, PR vers le jalon.
-- L'IA fusionne vers `milestone/*` et `dev` quand CI et revue CodeRabbit sont vertes, sauf si la PR `dev` → `main` du jalon précédent n'est pas fusionnée. Timothe ouvre/fusionne `dev` → `main` (merge commit) et pose le tag.
+- L'IA fusionne vers `milestone/*` et `dev` quand la CI est verte et la revue Claude traitée, sauf si la PR `dev` → `main` du jalon précédent n'est pas fusionnée. Timothe ouvre/fusionne `dev` → `main` (merge commit) et pose le tag.
 - Commits `type(ID): résumé` en français (`ID` = `LNX-xx` ou thème court). Interdits : push forcé, `--no-verify`, réécriture d'historique partagé, secrets, gros binaires (modèles ONNX, ISO).
+
+## Revue de code
+- Chaque PR vers `main`, `dev` ou `milestone/**` (hors brouillon) est revue par Claude : `.github/workflows/claude-review.yml` (action `anthropics/claude-code-action`, secret `CLAUDE_CODE_OAUTH_TOKEN`, abonnement de Timothe). CodeRabbit n'est plus utilisé.
+- La revue publie des commentaires en ligne et une synthèse « Revue Claude » (job `revue`). Attendre la fin de ce job et des jobs CI, puis un seul tri : corriger maintenant / jalon ultérieur / désaccord argumenté.
+- `@claude` dans un commentaire de revue relance Claude sur la PR (job `mention`). Dans un commentaire de conversation, il ne répond qu'une fois le workflow présent sur `main` (limite GitHub : `issue_comment` lit `main`).
 
 ## Règles de travail
 - Preuve avant case cochée : fichier + symbole + test ou commande de démo + résultat. Sinon « Partiel »/« Absent ».
