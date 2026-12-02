@@ -2,6 +2,8 @@
 //! (`wallpaper`). Le lanceur et les widgets arrivent au jalon L4 (voir docs/MILESTONES.md).
 
 mod cache;
+mod catalog;
+mod pages_file;
 mod settings;
 
 use std::path::{Path, PathBuf};
@@ -32,7 +34,16 @@ const USAGE: &str = "Usage :
   phasma-shell wallpaper-config
       Affiche les réglages du fond réellement utilisés et d'où ils viennent.
   phasma-shell model
-      Télécharge le modèle MiDaS s'il manque et affiche son chemin.";
+      Télécharge le modèle MiDaS s'il manque et affiche son chemin.
+  phasma-shell apps [texte]
+      Liste les apps installées (identifiant puis nom), filtrées par un texte.
+  phasma-shell launch <app>
+      Lance une app par son identifiant (voir apps).
+  phasma-shell pages
+      Affiche les pages d'accueil et leurs apps (~/.config/phasma/pages.toml).
+  phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
+  phasma-shell pages new [après-page] | delete <page> | home <page>
+      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -72,6 +83,9 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        ["apps", filter @ ..] if filter.len() <= 1 => report(list_apps(filter.first().copied())),
+        ["launch", app] => report(launch(app)),
+        ["pages", rest @ ..] => report(pages(rest)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -386,6 +400,128 @@ fn wallpaper_set(a: &DepthArgs) -> Result<(), String> {
     println!("OK fond choisi : {}", args.image.display());
     println!("  réglages : {}", file.display());
     println!("Il s'affichera à la prochaine ouverture de session (ou : phasma-shell wallpaper).");
+    Ok(())
+}
+
+fn list_apps(filter: Option<&str>) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    for p in &catalog.problems {
+        eprintln!("attention : {p}");
+    }
+    let filter = filter.map(str::to_lowercase);
+    let mut shown = 0;
+    for app in &catalog.apps {
+        let e = &app.entry;
+        if filter
+            .as_ref()
+            .is_some_and(|f| !e.search_text().contains(f) && !e.id.to_lowercase().contains(f))
+        {
+            continue;
+        }
+        println!("{}\t{}", e.id, e.name);
+        shown += 1;
+    }
+    println!("{shown} app(s) sur {}", catalog.apps.len());
+    Ok(())
+}
+
+fn launch(id: &str) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    let app = catalog
+        .get(id)
+        .ok_or_else(|| format!("app « {id} » introuvable (voir phasma-shell apps)"))?;
+    catalog::launch(app)?;
+    println!("OK {} lancée", app.entry.name);
+    Ok(())
+}
+
+/// Numéro de page donné par l'utilisateur (1 = première) → index.
+fn page_index(n: &str) -> Result<usize, String> {
+    match n.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n - 1),
+        _ => Err(format!("numéro de page invalide : {n} (1 = première page)")),
+    }
+}
+
+fn pages(args: &[&str]) -> Result<(), String> {
+    let catalog = catalog::scan_session();
+    let file = pages_file::session_file();
+    let (mut home, warning) = pages_file::load(file.as_deref(), catalog.ids());
+    if let Some(w) = warning {
+        eprintln!("attention : {w}");
+    }
+    let known = |app: &str| -> Result<(), String> {
+        catalog
+            .get(app)
+            .map(|_| ())
+            .ok_or_else(|| format!("app « {app} » introuvable (voir phasma-shell apps)"))
+    };
+    let e = |e: phasma_core::pages::PageError| e.to_string();
+    let changed = match args {
+        [] => false,
+        ["add", page, app] => {
+            known(app)?;
+            home.add_app(page_index(page)?, app, None).map_err(e)?;
+            true
+        }
+        ["remove", page, app] => {
+            home.remove_app(page_index(page)?, app).map_err(e)?;
+            true
+        }
+        ["move", from, app, to] => {
+            home.move_app(page_index(from)?, app, page_index(to)?, None)
+                .map_err(e)?;
+            true
+        }
+        ["new"] => {
+            home.add_page(None).map_err(e)?;
+            true
+        }
+        ["new", after] => {
+            home.add_page(Some(page_index(after)?)).map_err(e)?;
+            true
+        }
+        ["delete", page] => {
+            home.remove_page(page_index(page)?).map_err(e)?;
+            true
+        }
+        ["home", page] => {
+            let i = page_index(page)?;
+            if i >= home.pages.len() {
+                return Err(phasma_core::pages::PageError::NoPage(i).to_string());
+            }
+            home.home = i;
+            true
+        }
+        _ => return Err(USAGE.into()),
+    };
+    if changed {
+        let file = file.ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+        pages_file::save(&file, &home)?;
+        println!("OK pages enregistrées : {}", file.display());
+    }
+    let installed: std::collections::HashSet<&str> = catalog.ids().collect();
+    for (i, page) in home.pages.iter().enumerate() {
+        let star = if i == home.home { " (accueil)" } else { "" };
+        let name = page
+            .name
+            .as_deref()
+            .map(|n| format!(" « {n} »"))
+            .unwrap_or_default();
+        println!("Page {}{name}{star}", i + 1);
+        let visible = home.visible_apps(i, &installed);
+        if visible.is_empty() {
+            println!("  (vide)");
+        }
+        for id in visible {
+            let name = catalog.get(id).map_or(id, |a| a.entry.name.as_str());
+            println!("  {name} [{id}]");
+        }
+        let missing = page.apps.len() - home.visible_apps(i, &installed).len();
+        if missing > 0 {
+            println!("  + {missing} app(s) non installée(s), gardée(s) dans le fichier");
+        }
+    }
     Ok(())
 }
 
