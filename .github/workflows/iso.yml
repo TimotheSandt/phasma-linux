@@ -21,6 +21,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # bootc-image-builder figé par empreinte (version « latest » du 2026-11-24) : un changement
+  # amont ne doit pas changer le comportement de l'installateur sans revue. À mettre à jour à
+  # la main, en vérifiant de nouveau les captures de la VM.
+  BIB: quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642
   # Une PR teste la chaîne de construction sur le canal dev.
   CANAL: ${{ inputs.canal || (github.event_name == 'pull_request' && 'dev') || 'latest' }}
 
@@ -51,12 +55,12 @@ jobs:
       - name: Construire l'ISO
         run: |
           mkdir -p sortie
-          sudo podman run --rm --privileged --pull=newer \
+          sudo podman run --rm --privileged \
             --security-opt label=type:unconfined_t \
             -v ./image/iso/config.toml:/config.toml:ro \
             -v ./sortie:/output \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
-            quay.io/centos-bootc/bootc-image-builder:latest \
+            "$BIB" \
             --type anaconda-iso --rootfs btrfs --use-librepo=True \
             "$IMAGE"
           sudo chown -R "$(id -u):$(id -g)" sortie
@@ -86,12 +90,17 @@ jobs:
             echo "screendump demo/ecran-$i.ppm" | socat - UNIX-CONNECT:moniteur.sock > /dev/null || true
           done
           echo "quit" | socat - UNIX-CONNECT:moniteur.sock > /dev/null || true
+          test -s demo/ecran-1.ppm || { echo "KO : aucune capture, la VM n'a pas démarré (KVM ?)"; exit 1; }
           for f in demo/ecran-*.ppm; do pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done
           # L'installateur doit attendre l'utilisateur : jamais d'installation sans question
           # (le kickstart de bootc-image-builder écrit « Install finished » à la fin).
           if grep -q "Install finished" demo/serie.log; then
             echo "KO : l'ISO s'est installée toute seule (disque effacé sans question)"; exit 1
           fi
+          # Même sans message sur la console : le disque de la VM doit être resté vide.
+          used=$(qemu-img info --output=json disque.qcow2 | python3 -c "import sys, json; print(json.load(sys.stdin)['actual-size'])")
+          echo "Disque de la VM : $used octets écrits"
+          test "$used" -lt 50000000 || { echo "KO : l'installateur a écrit sur le disque sans question"; exit 1; }
           # Et il est bien affiché : la dernière capture n'est pas un écran uni.
           last=$(ls -v demo/ecran-*.png | tail -1)
           colors=$(pngtopnm "$last" | ppmhist -noheader | wc -l)

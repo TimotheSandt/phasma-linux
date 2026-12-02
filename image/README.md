@@ -21,6 +21,8 @@ gh api /users/TimotheSandt/packages/container/phasma-linux --jq '{name, visibili
 L'ISO est construite par la CI (`.github/workflows/iso.yml`) : à chaque tag `v*`, ou à la main
 (Actions → « ISO d'installation » → Run workflow, canal `latest` ou `dev`). Elle se télécharge dans
 les artefacts du run (`phasma-linux-<canal>-iso`, gardés 30 jours) avec son empreinte SHA-256.
+Attention : l'ISO contient l'image du canal au moment du build (`latest` pour un tag), pas
+forcément celle du tag ; une fois installé, le système se met de toute façon à jour depuis GHCR.
 
 1. Vérifier l'empreinte : `sha256sum -c phasma-linux-latest.iso.sha256`.
 2. Copier l'ISO sur une clé USB (tout son contenu est effacé) : par exemple avec Fedora Media
