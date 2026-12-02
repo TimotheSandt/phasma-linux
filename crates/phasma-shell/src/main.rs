@@ -461,6 +461,7 @@ fn home() -> Result<(), String> {
     let catalog = catalog::scan_session();
     let file = pages_file::session_file();
     let (pages, warning) = pages_file::load(file.as_deref(), catalog.ids());
+    let invalid_at_start = warning.is_some();
     if let Some(w) = warning {
         eprintln!("attention : {w}");
     }
@@ -487,7 +488,28 @@ fn home() -> Result<(), String> {
     });
     // Relecture quand le fichier change (édité à la main ou par `phasma-shell pages`).
     let modified = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
-    let last = Mutex::new(file.as_deref().and_then(modified));
+    let last = Arc::new(Mutex::new(file.as_deref().and_then(modified)));
+    // Modifications faites à la souris dans l'accueil : écrites dans le même fichier, dont la
+    // date est retenue pour ne pas le relire aussitôt.
+    let (save_file, save_last) = (file.clone(), Arc::clone(&last));
+    // Fichier invalide au démarrage : gardé sous `.invalide` avant la première écriture.
+    let keep_invalid = std::sync::atomic::AtomicBool::new(invalid_at_start);
+    let save: phasma_home::SaveFn = Arc::new(move |pages: &phasma_core::pages::Home| {
+        let f = save_file
+            .as_deref()
+            .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+        // Le drapeau n'est levé qu'après un renommage réussi : sinon, le prochain essai
+        // garde encore le fichier invalide avant d'écrire.
+        if keep_invalid.load(std::sync::atomic::Ordering::SeqCst) {
+            pages_file::keep_invalid(f)?;
+            keep_invalid.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        pages_file::save(f, pages)?;
+        if let Ok(mut l) = save_last.lock() {
+            *l = modified(f);
+        }
+        Ok(())
+    });
     let reload_apps = Arc::clone(&apps);
     let reload: phasma_home::ReloadFn = Arc::new(move || {
         let f = file.as_deref()?;
@@ -532,6 +554,7 @@ fn home() -> Result<(), String> {
         tiles,
         launch,
         reload,
+        save,
         pointer_socket,
         widgets,
         fetch,

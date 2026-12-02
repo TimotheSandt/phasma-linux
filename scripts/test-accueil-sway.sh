@@ -22,7 +22,13 @@ cleanup() { kill $(jobs -p) "$buspid" 2>/dev/null || true; }
 trap cleanup EXIT
 
 # Deux apps témoins, une par page : un clic sur l'icône écrit un fichier.
-export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config
+# Seules les apps témoins sont installées (les positions dans « Apps » ne dépendent pas de la
+# machine) ; les icônes et les pilotes graphiques (Vulkan, EGL) du système restent visibles.
+mkdir -p "$run/systeme"
+for d in icons vulkan glvnd egl; do
+  [ -e "/usr/share/$d" ] && ln -s "/usr/share/$d" "$run/systeme/$d"
+done
+export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/systeme
 mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/phasma"
 for app in a b; do
   printf '[Desktop Entry]\nType=Application\nName=Témoin %s\nIcon=utilities-terminal\nExec=sh -c "echo %s > %s/lance-%s"\n' \
@@ -104,3 +110,42 @@ busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.FileManager1 /
 for _ in $(seq 20); do [ -f "$run/dossiers-ouverts" ] && break; sleep 0.25; done
 grep -qx "/home/t/Téléchargements" "$run/dossiers-ouverts" || { echo "KO FileManager1"; cat "$out/accueil.log"; exit 1; }
 echo "OK FileManager1 : dossier /home/t/Téléchargements ouvert"
+
+# 5. Modifier les pages à la souris. Page 1 : « Apps », puis un clic sur « Témoin b » l'y ajoute.
+pages_file="$XDG_CONFIG_HOME/phasma/pages.toml"
+echo "640 500" >&3; echo "molette -1" >&3; sleep 1
+echo "550 607" >&3; sleep 0.3; echo "clic" >&3; sleep 2; grim "$out/apps.png"
+echo "226 170" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+echo "1217 88" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO ajout depuis « Apps »"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert pages[0]["apps"] == ["temoin-a", "temoin-b"], pages
+PY
+echo "OK « Apps » : Témoin b ajouté à la page 1"
+# « Modifier », puis « › » sous Témoin a : il passe à la page 2.
+echo "718 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/modifier.png"
+echo "110 188" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO déplacement à la souris"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert pages[0]["apps"] == ["temoin-b"], pages
+assert pages[1]["apps"] == ["temoin-b", "temoin-a"], pages
+PY
+echo "OK « Modifier » : Témoin a déplacé vers la page 2, enregistré"
+
+# 6. « + Page » ajoute une page après la page courante, « Retirer la page » la retire.
+echo "600 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/page-ajoutee.png"
+python3 - "$pages_file" <<'PY' || { echo "KO « + Page »"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], [], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK « + Page » : page vide ajoutée en 2e position, enregistrée"
+echo "731 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO « Retirer la page »"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK « Retirer la page » : la page vide est retirée"
