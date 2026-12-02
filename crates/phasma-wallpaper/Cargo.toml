@@ -1,0 +1,35 @@
+[package]
+name = "phasma-wallpaper"
+description = "Fond d'écran parallax PHASMA : surface layer-shell Wayland rendue avec wgpu."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+phasma-depth = { path = "../phasma-depth", default-features = false }
+image.workspace = true
+thiserror.workspace = true
+smithay-client-toolkit = { version = "0.21", default-features = false }
+# `system` : libwayland-client, nécessaire pour donner les pointeurs bruts à wgpu.
+wayland-client = { version = "0.31", features = ["system"] }
+raw-window-handle = "0.6"
+# Échelle fractionnaire (`wp_fractional_scale_v1`, staging) et `wp_viewporter` : dessiner aux
+# pixels réels d'un écran à 150 % au lieu de 200 % réduit par le compositeur.
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "gles", "wgsl"] }
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# Pour `examples/pointeur_virtuel.rs` (tests sans souris réelle).
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+# Mêmes règles que le workspace, sauf `unsafe_code` : refusé (« deny ») et non interdit
+# (« forbid ») pour autoriser le seul bloc nécessaire à wgpu (`app::create_wgpu_surface`).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

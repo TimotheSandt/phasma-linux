@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fond parallax PHASMA
+Comment=Fond d'écran en profondeur qui suit la souris
+Exec=/usr/bin/phasma-shell wallpaper
+OnlyShowIn=COSMIC;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

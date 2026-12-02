@@ -4,17 +4,22 @@ ARG FEDORA_VERSION=44
 
 # --- Compilation des binaires PHASMA, avec la même Fedora que l'image finale ---
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
-RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc && dnf clean all
+# wayland-devel : le fond d'écran (phasma-wallpaper) se lie à libwayland-client.
+RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc wayland-devel pkgconf-pkg-config && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 RUN cargo build --release --locked -p phasma-shell -p phasma-update
+# Modèle MiDaS téléchargé par notre propre code (empreinte SHA-256 vérifiée) : le fond marche
+# dès la première session, sans réseau.
+RUN XDG_CACHE_HOME=/models target/release/phasma-shell model
 
 # --- Image système ---
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:${FEDORA_VERSION}
 ARG FEDORA_VERSION
 
 COPY --from=build /src/target/release/phasma-shell /src/target/release/phasma-update /usr/bin/
+COPY --from=build /models/phasma/models/model-small.onnx /usr/share/phasma/models/
 COPY image/system_files/ /
 
 RUN set -eux; \
@@ -30,4 +35,6 @@ RUN set -eux; \
     systemctl disable rpm-ostreed-automatic.timer || true; \
     systemctl enable phasma-update.timer; \
     systemctl --global enable phasma-update-notify.path phasma-update-notify.service; \
+    # Fond parallax : une image de fond doit être trouvée sans réglage de l'utilisateur.
+    phasma-shell wallpaper-config; \
     bootc container lint
