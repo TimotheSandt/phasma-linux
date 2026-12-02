@@ -1,0 +1,3 @@
+# Configuration de l'ISO d'installation (bootc-image-builder, type anaconda-iso).
+# Vide exprès : installation interactive, Anaconda demande la langue, le clavier, le fuseau,
+# le disque et l'utilisateur. Aucun compte ni mot de passe n'est fixé ici (le dépôt est public).
