@@ -1,8 +1,8 @@
 # Manques connus — PHASMA Linux
 
 - **G-01** — Pas encore de lanceur ni de widgets à l'écran (L4) : seul le fond parallax (`phasma-shell wallpaper`) est graphique.
-- **G-02** — Image construite en CI (voir STATUS) mais jamais publiée ni démarrée : publication GHCR à la première fusion sur `dev`, puis paquet à passer en **public** (voir `image/README.md`). Démarrage réel (`bootc switch`) non testé.
-- **G-06** — Mises à jour non vérifiées sur un vrai système : format exact de `bootc status --format=json` (`cachedUpdate`) à confirmer ; notification (`notify-send --action`) et `pkexec` à tester sous COSMIC. Démo manuelle : `sudo phasma-update set-mode prompt`, `sudo systemctl start phasma-update.service`, la notification doit apparaître si une image plus récente existe.
+- **G-02** — Image publiée sur GHCR (canal `dev`, voir STATUS) mais jamais démarrée. Le paquet est encore privé : à passer en **public** (voir `image/README.md`), sinon `bootc switch` et les mises à jour échouent hors de GitHub. Canal `latest` publié seulement après la fusion de L2 dans `main`. Démarrage réel (`bootc switch`) non testé.
+- **G-06** — Mises à jour non vérifiées sur un vrai système : format exact de `bootc status --format=json` (`cachedUpdate`) à confirmer ; notification (`notify-send --action`) et `pkexec` à tester sous COSMIC. Démo manuelle : `sudo phasma-update set-mode prompt`, `sudo systemctl start phasma-update.service`, la notification doit apparaître si une image plus récente existe. Si la première notification n'a jamais été vue (aucune session ouverte), le marqueur déjà écrit empêche de la redéclencher jusqu'à l'image suivante ou au redémarrage : à revoir si c'est gênant.
 - **G-13** — Build quotidien de l'image : le déclencheur `schedule` de GitHub ne tourne que depuis `main`. Il construit les canaux `latest` (main) et `dev` (matrice), mais seulement une fois `image.yml` présent sur `main`, c'est-à-dire après la fusion de L2 dans `main`. Jamais encore exécuté.
 - **G-07** — Image non signée (cosign) : `bootc switch` ne vérifie pas encore la signature.
 - **G-08** — Les Flatpak installés par l'utilisateur (`--user`) ne sont pas mis à jour par `phasma-update`.
@@ -12,3 +12,9 @@
 - **G-11** — Couches découpées par quantiles (même surface par couche) : une partie d'un objet lointain peut tomber dans une couche proche quand la profondeur varie doucement (vu sur les montagnes de la scène de démo). À revoir sur de vraies photos, avec les retours de Timothe.
 - **G-05** — Rien n'est vérifié sur un vrai bureau COSMIC : le conteneur de développement n'a pas Wayland.
 - **G-12** — Widgets (L4) : la validation accepte tout hôte HTTP(S), y compris le réseau local et les IP privées, et rien n'empêche encore de journaliser `api.headers` (qui peuvent contenir des jetons). Sans effet tant qu'aucun appel réseau n'existe ; à traiter avec les appels d'API (filtrage ou confirmation pour les hôtes privés, en-têtes jamais écrits dans les journaux).
+- **G-14** — Points mineurs de revue reportés (aucun bloquant) :
+  - `trigger.rs::kotlin_to_double` : `str::trim` de Rust enlève tous les espaces Unicode, `trim` de Java seulement les caractères ≤ U+0020 (utiliser `trim_matches(|c| c <= ' ')`) ;
+  - `phasma-update` : `run_all` s'arrête à la première étape en échec (lancer toutes les étapes et réunir les erreurs, test avec un faux exécuteur) ; la déduplication du marqueur n'est pas testée (passer le chemin du marqueur en paramètre) ; `set-mode` n'écrit pas `/etc/phasma/updates.toml` de façon atomique ; documenter que le mode « proposée » ne met pas à jour les Flatpak avant l'accord ;
+  - `install_verified` (`model.rs`) : pas de `sync_all` avant le renommage ; le modèle du système est reconnu à sa taille, sans recalcul du SHA-256 (choix assumé, à garder en tête) ;
+  - workflows : épingler les actions par SHA dans `image.yml` (`packages: write`) ; job `mention` de `claude-review.yml` en `contents: write`, `read` suffirait ;
+  - docs : harmoniser « Fait côté code » et « Partiel » dans MILESTONES/FEATURES.
