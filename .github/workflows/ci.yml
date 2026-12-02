@@ -21,10 +21,11 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Paquets système
-        # libwayland-dev : compilation du fond ; sway, grim, mesa : test du fond sans écran.
+        # libwayland-dev : compilation du fond ; libxkbcommon-dev : page d'accueil (libcosmic) ;
+        # sway, grim, mesa : tests du fond et de l'accueil sans écran.
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libwayland-dev pkg-config sway grim mesa-vulkan-drivers
+          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim mesa-vulkan-drivers
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -66,6 +67,8 @@ jobs:
         run: |
           cargo build -q -p phasma-shell -p phasma-wallpaper --examples --bins
           scripts/test-fond-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/fond"
+      - name: Page d'accueil sur sway sans écran (clic, molette, souris transmise au fond)
+        run: scripts/test-accueil-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/accueil"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4

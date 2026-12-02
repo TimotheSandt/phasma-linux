@@ -15,6 +15,7 @@ path = "src/main.rs"
 phasma-core.workspace = true
 phasma-depth = { workspace = true, features = ["download"] }
 phasma-wallpaper = { path = "../phasma-wallpaper" }
+phasma-home = { path = "../phasma-home" }
 image.workspace = true
 serde.workspace = true
 toml = "0.9"
