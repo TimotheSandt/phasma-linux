@@ -267,7 +267,16 @@ impl HomeApp {
                 });
                 cosmic::app::Task::batch(tasks)
             }
-            OutputEvent::InfoUpdate(_) => cosmic::app::Task::none(),
+            // Le nom de l'écran peut arriver après sa création : le fond en a besoin pour savoir
+            // quel écran fait bouger le pointeur.
+            OutputEvent::InfoUpdate(info) => {
+                if let Some(name) = info.name {
+                    for s in self.surfaces.values_mut().filter(|s| s.output == output) {
+                        s.name.clone_from(&name);
+                    }
+                }
+                cosmic::app::Task::none()
+            }
         }
     }
 }
@@ -354,6 +363,7 @@ impl cosmic::Application for HomeApp {
                     && page < self.home.pages.len()
                 {
                     s.page = page;
+                    self.error = None;
                 }
             }
             Message::Wheel(id, lines) => {
@@ -363,6 +373,7 @@ impl cosmic::Application for HomeApp {
                     && let Some(forward) = s.pager.scroll(lines, now)
                 {
                     s.page = pages.neighbour(s.page, forward);
+                    self.error = None;
                 }
             }
             Message::Cursor(id, p) => {
