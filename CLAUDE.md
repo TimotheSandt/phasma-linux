@@ -2,7 +2,8 @@
 
 **PHASMA Linux** : version Linux de PHASMA (repo Android : `TimotheSandt/Phasma`). Deux parties dans ce dépôt :
 - `crates/` : workspace Rust. `phasma-core` (logique pure : widgets JSON au format Android, JSONPath, conditions de Screen States) et `phasma-shell` (le shell COSMIC ; pour l'instant un outil en ligne de commande).
-- `image/` : image système bootc de la distribution PHASMA (jalon L2, pas encore commencée).
+- `crates/phasma-update` : réglage des mises à jour de la distribution (auto / proposée / manuelle).
+- `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler
 1. `docs/STATUS.md` (ce qui est prouvé), `docs/GAPS.md`, `docs/QUESTIONS.md`.
@@ -17,6 +18,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json
 cargo run -p phasma-shell -- check-widget crates/phasma-core/tests/fixtures/widget-exemple.json crates/phasma-core/tests/fixtures/widget-exemple-reponse.json   # 2e argument facultatif : une réponse d'API, affiche les valeurs lues
+cargo run -p phasma-update -- --dry-run scheduled   # montre ce que ferait le minuteur
+podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
 ```
 
 ## Règles Git (méthode de Timothe, identiques au repo Android)
