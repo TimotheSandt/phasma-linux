@@ -87,12 +87,16 @@ jobs:
           done
           echo "quit" | socat - UNIX-CONNECT:moniteur.sock > /dev/null || true
           for f in demo/ecran-*.ppm; do pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done
-          # Preuve minimale : la dernière capture n'est pas un écran uni (installateur affiché).
+          # L'installateur doit attendre l'utilisateur : jamais d'installation sans question
+          # (le kickstart de bootc-image-builder écrit « Install finished » à la fin).
+          if grep -q "Install finished" demo/serie.log; then
+            echo "KO : l'ISO s'est installée toute seule (disque effacé sans question)"; exit 1
+          fi
+          # Et il est bien affiché : la dernière capture n'est pas un écran uni.
           last=$(ls -v demo/ecran-*.png | tail -1)
           colors=$(pngtopnm "$last" | ppmhist -noheader | wc -l)
           echo "Couleurs sur $last : $colors"
           test "$colors" -gt 50
-          grep -iE "anaconda|Started|Reached target" demo/serie.log | tail -20 || true
 
       - name: Captures de l'installateur
         if: always()

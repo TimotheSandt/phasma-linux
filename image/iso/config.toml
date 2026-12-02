@@ -1,3 +1,12 @@
 # Configuration de l'ISO d'installation (bootc-image-builder, type anaconda-iso).
-# Vide exprès : installation interactive, Anaconda demande la langue, le clavier, le fuseau,
-# le disque et l'utilisateur. Aucun compte ni mot de passe n'est fixé ici (le dépôt est public).
+#
+# IMPORTANT : sans kickstart fourni ici, bootc-image-builder produit une installation **sans
+# aucune question** qui efface tout le disque (`clearpart --all`, vu dans la CI le 2026-12-02).
+# Avec ce kickstart partiel, bootc-image-builder n'ajoute que l'installation de l'image et
+# Anaconda demande le reste : langue, clavier, disque, compte. Aucun compte ni mot de passe n'est
+# fixé ici (le dépôt est public).
+[customizations.installer.kickstart]
+contents = """
+graphical
+network --bootproto=dhcp --device=link --activate --onboot=on
+"""
