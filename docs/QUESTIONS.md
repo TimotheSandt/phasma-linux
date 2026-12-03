@@ -31,7 +31,7 @@ Même démarche que la refonte Android (Q-52 du dépôt Android) : un rapport d'
 - WD4 (tableau de bord) : mettre un fond derrière les widgets pour qu'ils restent lisibles par-dessus les fenêtres.
 - MB4 (matrice) : c'est **la fenêtre elle-même** qui apparaît et disparaît en petits carrés, pas un rectangle à part.
 - PX3 redéfini : de droite à gauche, on change de **page** à l'intérieur d'un Screen State ; de haut en bas, on change de **Screen State** parmi ceux qui sont actifs. Le parallax suit ces deux sens (PX1 à l'horizontale, couches verticales pour les états).
-- Logo : LO8 retenu, mais à améliorer encore (vote commun avec Android). Troisième tour fait côté Android : **L8A** choisi le 2026-12-03 (21:34 UTC), c'est le logo commun du bureau (barre, démarrage Plymouth, icônes, curseur CU4 à revoir avec sa forme).
+- Logo : LO8 retenu, mais à améliorer encore (vote commun avec Android). Troisième tour fait côté Android : Timothe hésite entre **L8A** et **LO10** (2026-12-03, 21:37 UTC) ; **logo non validé**, rien à intégrer au bureau (barre, démarrage Plymouth, icônes, curseur CU4) avant son choix.
 
 ## Q-07 — Ce qui demande de modifier COSMIC (2026-12-03, ouverte)
 Plusieurs choix retenus en Q-06 ne se font pas avec les seuls réglages de COSMIC ni avec les surfaces de PHASMA :
