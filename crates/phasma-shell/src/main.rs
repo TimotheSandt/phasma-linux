@@ -75,7 +75,12 @@ const USAGE: &str = "Usage :
       Réglages : style (D1 à D5), accent (#RRGGBB), radius (0 à 32), typeface, bar (BA1 à BA5),
       frame (FE1 à FE5), cursor (CU1 à CU5), launcher (LA1 à LA4), widgets (WD1 à WD3),
       widget-look (WS1 à WS5), motion (MB1 à MB5), signals (SS1,SS2,SS3), dashboard,
-      reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.";
+      reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.
+      Avec cosmic on (défaut), le thème de COSMIC suit le style ; cosmic off remet les réglages
+      de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant) : un réglage
+      changé dans COSMIC entre-temps (thème, barre) est perdu.
+  phasma-shell style apply
+      Applique tout de suite le style retenu à COSMIC (ou remet ses réglages si cosmic off).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -130,6 +135,7 @@ fn main() -> ExitCode {
         ["style"] => report(show_style()),
         ["style", "set", key, value] => report(style_change(key, Some(value))),
         ["style", "reset", key] => report(style_change(key, None)),
+        ["style", "apply"] => report(style_apply()),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -662,6 +668,7 @@ fn home() -> Result<(), String> {
         reload_states,
         style,
         reload_style,
+        sync_cosmic: std::sync::Arc::new(phasma_theme::sync),
     })
 }
 
@@ -941,6 +948,23 @@ fn print_look(l: &phasma_core::style::Look) {
     }
 }
 
+/// Style retenu maintenant : choix de l'utilisateur et état actif.
+fn current_look(settings: &phasma_core::style::StyleSettings) -> phasma_core::style::Look {
+    let states: Vec<_> = installed_states()
+        .map(|s| s.into_values().collect())
+        .unwrap_or_default();
+    let (engine, _) = engine_file()
+        .map(|f| states_store::load_engine(&f))
+        .unwrap_or_default();
+    settings.look_for(phasma_core::style::shown_state(&engine, &states))
+}
+
+fn style_apply() -> Result<(), String> {
+    let s = load_style();
+    println!("{}", phasma_theme::sync(&current_look(&s), s.cosmic)?);
+    Ok(())
+}
+
 fn style_change(key: &str, value: Option<&str>) -> Result<(), String> {
     let file = style_file::user_file()
         .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
@@ -949,7 +973,9 @@ fn style_change(key: &str, value: Option<&str>) -> Result<(), String> {
     style_file::set(&mut s, key, value)?;
     style_file::save(&file, &s)?;
     println!("OK {}", file.display());
-    print_look(&s.look());
+    let look = current_look(&s);
+    print_look(&look);
+    println!("{}", phasma_theme::sync(&look, s.cosmic)?);
     Ok(())
 }
 

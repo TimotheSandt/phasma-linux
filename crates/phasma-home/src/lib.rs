@@ -10,6 +10,7 @@ pub mod model;
 
 mod app;
 mod look;
+mod writer;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -55,6 +56,10 @@ pub type ReloadStatesFn = Arc<dyn Fn() -> Option<Vec<ScreenStateDef>> + Send + S
 /// Relit les choix de style (`Some` si le fichier a changé), LNX-70.
 pub type ReloadStyleFn = Arc<dyn Fn() -> Option<StyleSettings> + Send + Sync>;
 
+/// Met COSMIC au style retenu (`true`) ou lui rend ses réglages (LNX-71).
+pub type SyncCosmicFn =
+    Arc<dyn Fn(&phasma_core::style::Look, bool) -> Result<String, String> + Send + Sync>;
+
 /// Lance une app par son identifiant.
 pub type LaunchFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 /// Enregistre les pages modifiées à la souris.
@@ -84,6 +89,7 @@ pub struct Flags {
     /// Choix de style de l'utilisateur (LNX-70) ; un état actif peut en imposer un autre.
     pub style: StyleSettings,
     pub reload_style: ReloadStyleFn,
+    pub sync_cosmic: SyncCosmicFn,
 }
 
 /// Affiche l'accueil jusqu'à la fin de la session. Bloquant.

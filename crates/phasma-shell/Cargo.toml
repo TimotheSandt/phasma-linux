@@ -17,6 +17,7 @@ phasma-depth = { workspace = true, features = ["download"] }
 phasma-wallpaper = { path = "../phasma-wallpaper" }
 phasma-home = { path = "../phasma-home" }
 phasma-net = { path = "../phasma-net" }
+phasma-theme = { path = "../phasma-theme" }
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true

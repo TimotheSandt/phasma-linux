@@ -70,4 +70,14 @@ grep -q "Pendant l'état « Course F1 » : Matrice" "$out/style.txt"
 "$target/phasma-shell" state deactivate > /dev/null
 sleep 3; grim "$out/retour.png"
 check "$out/retour.png" "#F4F3F0" 20000 2
-echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur"
+
+# Thème de COSMIC (LNX-71) : écrit par l'accueil au style retenu (D4 : clair, accent orange),
+# puis rendu tel qu'avant PHASMA avec « cosmic off ».
+cosmic=$XDG_CONFIG_HOME/cosmic
+grep -qx false "$cosmic/com.system76.CosmicTheme.Mode/v1/is_dark" || { echo "KO COSMIC pas en thème clair"; exit 1; }
+grep -qi "FF5A1F" "$cosmic/com.system76.CosmicTheme.Light.Builder/v2/accent" || { echo "KO accent"; cat "$cosmic/com.system76.CosmicTheme.Light.Builder/v2/accent"; exit 1; }
+echo "OK COSMIC au style D4 (thème clair, accent #FF5A1F)"
+"$target/phasma-shell" style set cosmic off | tail -1 | tee "$out/cosmic-off.txt"
+grep -q "réglages d'avant PHASMA remis" "$out/cosmic-off.txt"
+[ ! -e "$cosmic/com.system76.CosmicTheme.Mode" ] || { echo "KO réglages de COSMIC pas remis"; exit 1; }
+echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur, thème de COSMIC"

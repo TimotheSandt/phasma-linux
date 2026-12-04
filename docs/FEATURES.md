@@ -18,7 +18,7 @@
 | LNX-40 | Moteur de Screen States | L5 | Partiel (moteur porté d'Android, états installés en ligne de commande, évalués en continu par l'accueil et affichés : remplacement de l'accueil, page de gauche, pause et reprise ; vérifié sous sway, pas encore sur un vrai COSMIC ; pas d'éditeur graphique) |
 | LNX-50 | ISO installable | L6 | Partiel (ISO construite en CI et démarrée dans une VM jusqu'à l'installateur interactif ; installation complète et vrai PC pas encore faits) |
 | LNX-70 | Styles D1 à D5 au choix (jetons repris d'Android et du rapport), réglages un par un, style imposé par un Screen State | L7 | Partiel (styles, réglages et style par état dans `phasma_core::style`, commandes `style` et `state style`, accueil dessiné au style retenu, vérifié sous sway en CI ; polices livrées dans l'image mais l'image n'est pas encore reconstruite ; pas encore vu sur un vrai COSMIC) |
-| LNX-71 | Thème COSMIC piloté par le style et l'état (accent, arrondi, verre, liseré, fond des apps), remis en partant | L7 | Absent |
+| LNX-71 | Thème COSMIC piloté par le style et l'état (accent, arrondi, verre, liseré, fond des apps), remis en partant | L7 | Partiel (réglages de COSMIC écrits comme `cosmic-settings` et remis à l'identique, vérifié dans un dossier temporaire et sous sway ; pas encore vu sur un vrai COSMIC) |
 | LNX-72 | Barre et dock BA1 à BA5, pastille d'état SS1, îlot et annonce SS2 | L7 | Absent |
 | LNX-73 | Curseurs CU1 à CU5 (thèmes XCursor livrés dans l'image) | L7 | Absent |
 | LNX-74 | Lanceur PHASMA LA1 à LA4 | L7 | Absent |
