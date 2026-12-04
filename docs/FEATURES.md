@@ -21,7 +21,7 @@
 | LNX-71 | Thème COSMIC piloté par le style et l'état (accent, arrondi, verre, liseré, fond des apps), remis en partant | L7 | Partiel (réglages de COSMIC écrits comme `cosmic-settings` et remis à l'identique, vérifié dans un dossier temporaire et sous sway ; pas encore vu sur un vrai COSMIC) |
 | LNX-72 | Barre et dock BA1 à BA5, pastille d'état SS1, îlot et annonce SS2 | L7 | Partiel (réglages de cosmic-panel écrits et remis, annonce et pastille vues sous sway ; pas encore vu dans le vrai cosmic-panel, liste de la pastille non testée au clic) |
 | LNX-73 | Curseurs CU1 à CU5 (thèmes XCursor livrés dans l'image) | L7 | Partiel (thème XCursor écrit et relu par le lecteur des compositeurs, vérifié sous sway ; pas encore vu à l'écran sous COSMIC) |
-| LNX-74 | Lanceur PHASMA LA1 à LA4 | L7 | Absent |
+| LNX-74 | Lanceur PHASMA LA1 à LA4 | L7 | Partiel (lanceur de l'accueil sur la touche Super, LA1 à LA4, testé au clavier et à la souris sous sway ; pas encore vu sous COSMIC) |
 | LNX-75 | Widgets WD1 (entre les couches), WD2 (colonne), WD3 (grille), WD4 (tableau de bord) | L7 | Absent |
 | LNX-76 | Screen States au bureau : bords teintés SS3, éditeur SS4, navigation PX3 | L7 | Absent |
 | LNX-77 | Parallax des pages et des états (fond agrandi, couches à vitesses différentes) | L7 | Absent |
