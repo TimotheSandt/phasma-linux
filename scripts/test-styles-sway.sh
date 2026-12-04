@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test des styles du bureau (LNX-70) sur sway sans écran : l'accueil dessine ses cartes avec les
+# Test des styles du bureau (LNX-70 à LNX-72) sur sway sans écran : l'accueil dessine ses cartes avec les
 # couleurs du style choisi (`phasma-shell style set`), et un Screen State actif impose le sien.
 # Paquets (Ubuntu) : sway grim mesa-vulkan-drivers python3.
 #
@@ -77,7 +77,43 @@ cosmic=$XDG_CONFIG_HOME/cosmic
 grep -qx false "$cosmic/com.system76.CosmicTheme.Mode/v1/is_dark" || { echo "KO COSMIC pas en thème clair"; exit 1; }
 grep -qi "FF5A1F" "$cosmic/com.system76.CosmicTheme.Light.Builder/v2/accent" || { echo "KO accent"; cat "$cosmic/com.system76.CosmicTheme.Light.Builder/v2/accent"; exit 1; }
 echo "OK COSMIC au style D4 (thème clair, accent #FF5A1F)"
+# Barre (LNX-72) : D4 garde barre et dock, avec la pastille d'état PHASMA dans la barre.
+grep -q "fr.phasma.StateApplet" "$cosmic/com.system76.CosmicPanel.Panel/v1/plugins_wings" || { echo "KO pastille absente de la barre"; exit 1; }
+grep -q "Dock" "$cosmic/com.system76.CosmicPanel/v1/entries" || { echo "KO dock retiré en D4"; exit 1; }
+"$target/phasma-shell" style set bar BA2 > /dev/null
+sleep 3
+grep -q "Dock" "$cosmic/com.system76.CosmicPanel/v1/entries" && { echo "KO dock gardé en BA2"; exit 1; }
+grep -qx "Bottom" "$cosmic/com.system76.CosmicPanel.Panel/v1/anchor" || { echo "KO barre pas en bas en BA2"; exit 1; }
+echo "OK barre de COSMIC : pastille d'état, BA2 en barre unique en bas sans dock"
 "$target/phasma-shell" style set cosmic off | tail -1 | tee "$out/cosmic-off.txt"
 grep -q "réglages d'avant PHASMA remis" "$out/cosmic-off.txt"
 [ ! -e "$cosmic/com.system76.CosmicTheme.Mode" ] || { echo "KO réglages de COSMIC pas remis"; exit 1; }
-echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur, thème de COSMIC"
+[ ! -e "$cosmic/com.system76.CosmicPanel.Panel" ] || { echo "KO barre de COSMIC pas remise"; exit 1; }
+
+# Annonce de bascule (SS2) : un état qui démarre de lui-même (planning toute la journée) s'annonce
+# en haut de l'écran, dans sa couleur (#00C853), puis l'annonce part seule après 6 s.
+printf '{"id":"journee","name":"Journée","displayMode":"OVERLAY_LEFT","accentColor":4278241363,"trigger":{"type":"schedule","slots":[{"days":["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY","SUNDAY"],"start":"00:00","end":"23:59"}]}}' > "$run/journee.json"
+"$target/phasma-shell" state-add "$run/journee.json" > /dev/null
+# Déclencheur stable 30 s puis évaluation toutes les 30 s : jusqu'à environ 70 s.
+for _ in $(seq 100); do
+  sleep 1; grim "$out/annonce.png"
+  check "$out/annonce.png" "#00C853" 300 8 > /dev/null 2>&1 && break
+  kill -0 $accueil || { cat "$out/accueil.log"; exit 1; }
+done
+check "$out/annonce.png" "#00C853" 300 8
+sleep 9; grim "$out/annonce-partie.png"
+if check "$out/annonce-partie.png" "#00C853" 300 8 > /dev/null 2>&1; then echo "KO annonce restée"; exit 1; fi
+echo "OK annonce de bascule, partie seule"
+
+# Pastille d'état (SS1) : hors de cosmic-panel, l'applet s'ouvre en fenêtre et montre le point
+# de l'état actif (« Journée », #00C853). Sa liste s'ouvre au clic : non testable sans souris.
+"$target/phasma-shell" applet > "$out/applet.log" 2>&1 &
+applet=$!
+for _ in $(seq 20); do
+  sleep 0.5; grim "$out/pastille.png"
+  check "$out/pastille.png" "#00C853" 20 8 > /dev/null 2>&1 && break
+  kill -0 $applet || { cat "$out/applet.log"; exit 1; }
+done
+check "$out/pastille.png" "#00C853" 20 8
+kill $applet
+echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur, thème et barre de COSMIC, annonce, pastille"
