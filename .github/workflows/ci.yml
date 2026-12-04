@@ -23,10 +23,11 @@ jobs:
       - name: Paquets système
         # libwayland-dev : compilation du fond ; libxkbcommon-dev : page d'accueil (libcosmic) ;
         # sway, grim, mesa : tests du fond et de l'accueil sans écran ; dbus, systemd (busctl) :
-        # bus de session privé du test de l'accueil ; wtype : clavier virtuel du test du lanceur.
+        # bus de session privé du test de l'accueil ; wtype : clavier virtuel du test du lanceur ;
+        # jq : place réservée par la colonne de widgets (test des widgets).
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim wtype mesa-vulkan-drivers dbus systemd
+          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim wtype jq mesa-vulkan-drivers dbus systemd
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -74,6 +75,8 @@ jobs:
         run: scripts/test-styles-sway.sh target/debug "$RUNNER_TEMP/demo/styles"
       - name: Lanceur sur sway sans écran (touche Super, clavier virtuel, LA1 à LA4)
         run: scripts/test-lanceur-sway.sh target/debug "$RUNNER_TEMP/demo/lanceur"
+      - name: Widgets sur sway sans écran (WD1 libres, WD2 colonne, WD4 tableau de bord)
+        run: scripts/test-widgets-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/widgets"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4

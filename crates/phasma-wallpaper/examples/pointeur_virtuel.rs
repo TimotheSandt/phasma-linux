@@ -1,7 +1,7 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
-//! (taille donnée en arguments), `clic` (bouton gauche) ou `molette <crans>` (vers le bas si
-//! positif). Sert à tester le fond sans souris réelle, par exemple sous sway
+//! (taille donnée en arguments), `clic` (bouton gauche), `appui` puis `lache` (bouton tenu,
+//! pour glisser) ou `molette <crans>` (vers le bas si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
 //!
 //! ```sh
@@ -79,6 +79,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 queue.roundtrip(&mut State)?;
             }
             println!("clic");
+            continue;
+        }
+        // Bouton gauche tenu puis lâché : glisser (déplacement des widgets libres, LNX-75).
+        let held = match line.trim() {
+            "appui" => Some(wl_pointer::ButtonState::Pressed),
+            "lache" => Some(wl_pointer::ButtonState::Released),
+            _ => None,
+        };
+        if let Some(state) = held {
+            pointer.button(time(), 0x110, state);
+            pointer.frame();
+            queue.roundtrip(&mut State)?;
+            println!("{}", line.trim());
             continue;
         }
         if let Some(n) = line.trim().strip_prefix("molette ") {

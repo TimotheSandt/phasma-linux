@@ -5,6 +5,8 @@
 //! - `parallax <centre> <haut-gauche> <bas-droite> <retour>` : sur la scène de test
 //!   (`crates/phasma-depth/tests/fixtures/scene.png`), la balle rouge du premier plan doit se
 //!   décaler à l'opposé du pointeur d'environ `max_offset_px` (24 px), puis revenir au centre.
+//! - `balle-info <capture.png>` : affiche « <pixels> <x> <y> » de la balle rouge (nombre de
+//!   pixels rouges et leur centre), pour les tests des widgets libres (`test-widgets-sway.sh`).
 //! - `couleur <capture.png> <#RRGGBB> <pixels-min> [tolérance]` : au moins `pixels-min` pixels de
 //!   cette couleur (à `tolérance` près par composante, 6 par défaut). Sert aux tests des styles
 //!   (`scripts/test-styles-sway.sh`).
@@ -21,6 +23,12 @@ fn open(path: &str) -> Result<RgbImage, String> {
 
 /// Centre des pixels rouges de la balle.
 fn ball(img: &RgbImage) -> Option<(f32, f32)> {
+    let (n, x, y) = ball_pixels(img);
+    (n > 100.0).then_some((x, y))
+}
+
+/// Nombre de pixels rouges de la balle, et leur centre.
+fn ball_pixels(img: &RgbImage) -> (f32, f32, f32) {
     let (mut sx, mut sy, mut n) = (0.0, 0.0, 0.0);
     for (x, y, p) in img.enumerate_pixels() {
         let [r, g, b] = p.0;
@@ -30,7 +38,8 @@ fn ball(img: &RgbImage) -> Option<(f32, f32)> {
             n += 1.0;
         }
     }
-    (n > 100.0).then(|| (sx / n, sy / n))
+    let m = f32::max(n, 1.0);
+    (n, sx / m, sy / m)
 }
 
 fn parallax(paths: &[&str]) -> Result<(), String> {
@@ -104,10 +113,14 @@ fn main() -> ExitCode {
             open(path).and_then(|img| ball(&img).map(|_| ()).ok_or_else(String::new))
         }
         ["parallax", ref rest @ ..] => parallax(rest),
+        ["balle-info", path] => open(path).map(|img| {
+            let (n, x, y) = ball_pixels(&img);
+            println!("{n:.0} {x:.0} {y:.0}");
+        }),
         ["couleur", path, hex, min] => color(path, hex, min, None),
         ["couleur", path, hex, min, tol] => color(path, hex, min, Some(tol)),
         _ => Err(
-            "usage : verifier_capture balle <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol]"
+            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol]"
                 .into(),
         ),
     };
