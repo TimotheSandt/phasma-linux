@@ -512,6 +512,26 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_backup_is_done_again() {
+        // Une sauvegarde interrompue (dossier créé, copie ratée) ne doit pas passer pour faite.
+        let root =
+            std::env::temp_dir().join(format!("phasma-curseur-coupe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (icons, backup) = (root.join("icons"), root.join("state/curseur-avant"));
+        std::fs::create_dir_all(icons.join("default")).unwrap();
+        let before = "[Icon Theme]\nInherits=JuxCursor,Adwaita\n";
+        std::fs::write(icons.join(DEFAULT_THEME), before).unwrap();
+        std::fs::create_dir_all(&backup).unwrap();
+        point_default(&icons, &backup).unwrap();
+        assert!(restore(&icons, &backup).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(icons.join(DEFAULT_THEME)).unwrap(),
+            before
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn session_theme_wins() {
         assert_eq!(
             session_override(Some("JuxCursor")),
