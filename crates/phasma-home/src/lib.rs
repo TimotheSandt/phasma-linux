@@ -11,6 +11,7 @@ pub mod model;
 mod app;
 pub mod applet;
 mod look;
+mod writer;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
