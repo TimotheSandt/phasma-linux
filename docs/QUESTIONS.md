@@ -33,15 +33,17 @@ Même démarche que la refonte Android (Q-52 du dépôt Android) : un rapport d'
 - PX3 redéfini : de droite à gauche, on change de **page** à l'intérieur d'un Screen State ; de haut en bas, on change de **Screen State** parmi ceux qui sont actifs. Le parallax suit ces deux sens (PX1 à l'horizontale, couches verticales pour les états).
 - Logo : LO8 retenu, mais à améliorer encore (vote commun avec Android). Choix fait côté Android le 2026-12-03 (21:50 UTC) : **M4**, le mot de LO10 avec le P de L8A, dont une partie du P reste cachée derrière la crête ; icône réduite **M2**. Retenu « pour l'instant ». SVG de référence : `docs/design/logo/` du dépôt Android (PR #116, branche `feat/logo-m4`, puis `milestone/refonte-da`) : `phasma-m4.svg` (fond sombre), `phasma-m4-fond-clair.svg`, `phasma-m4-mono.svg` (currentColor), `phasma-m2-icone.svg` (tuile #0B0D0E), `phasma-m2-mono.svg` (icônes symboliques) ; mot en contours, sans police ; encre #F4F4F4 (#141414 sur clair), crête #FF7A59 (#FF5A1F sur clair). Le bureau les reprend tels quels (barre et applets : `m2-mono` ; démarrage Plymouth : `m4` ; icône d'app et « À propos » : `m2-icone` ; curseur CU4 : forme de la crête), sans les redessiner.
 
-## Q-07 — Ce qui demande de modifier COSMIC (2026-12-03, ouverte)
+## Q-07 — Ce qui demande de modifier COSMIC (2026-12-03, tranchée le 2026-12-04)
 Plusieurs choix retenus en Q-06 ne se font pas avec les seuls réglages de COSMIC ni avec les surfaces de PHASMA :
 - animations des fenêtres des autres apps (MB1, MB2, MB3, MB4 sur la fenêtre, MB5) : c'est `cosmic-comp` qui les dessine ; System76 les prévoit pour COSMIC Epoch 3, sans date ;
 - écran de verrouillage et de connexion (VR1, partie connexion de VR3) : `cosmic-greeter` ;
 - liseré irisé de FE3.
-Options : (a) attendre Epoch 3 et ne régler que ce que COSMIC expose ; (b) proposer les changements à COSMIC en amont ; (c) maintenir nos propres correctifs de `cosmic-comp` / `cosmic-greeter` dans l'image (coût : rebâtir et suivre chaque version de COSMIC). Proposition : (a) puis (b), jamais (c) sans nouvelle décision. En attendant, ces animations s'appliquent aux surfaces de PHASMA (lanceur, widgets, annonces, nos apps) et la veille (VR2) et le démarrage Plymouth (VR3) se font sans toucher COSMIC.
+Options : (a) attendre Epoch 3 et ne régler que ce que COSMIC expose ; (b) proposer les changements à COSMIC en amont ; (c) maintenir nos propres correctifs de `cosmic-comp` / `cosmic-greeter` dans l'image (coût : rebâtir et suivre chaque version de COSMIC). Proposition : (a) puis (b), jamais (c) sans nouvelle décision.
 
-## Q-08 — Lots de la refonte du bureau (jalon L7, 2026-12-03, proposés)
-Après L6. Chaque lot = une PR vers `milestone/L7`, rien de codé avant la fin de L5/L6 sur `main` sauf accord.
+**Réponse de Timothe (2026-12-04, 00:16 UTC)** : « attendre ». On attend COSMIC Epoch 3 et on propose nos changements en amont ; pas de correctifs maintenus dans l'image. D'ici là, ces animations s'appliquent aux surfaces de PHASMA (lanceur, widgets, annonces, nos apps) et la veille (VR2) et le démarrage Plymouth (VR3) se font sans toucher COSMIC.
+
+## Q-08 — Lots de la refonte du bureau (jalon L7, 2026-12-03, accord le 2026-12-04)
+Chaque lot = une PR vers `milestone/L7`. Accord de Timothe pour coder sans attendre L5/L6 sur `main` (2026-12-04, 00:17 UTC : « reprend donc a tout coder ») ; `milestone/L7` part donc de `milestone/L6`.
 - **LNX-70** Styles D1 à D5 en jetons (même fichier de jetons qu'Android si possible : changement de format des deux côtés), choix du style, style imposé par un Screen State (BU).
 - **LNX-71** Thème COSMIC piloté par le style et l'état : accent, arrondi, verre, liseré actif, fond des apps (FE1, FE3 sans liseré irisé, FE5), remis en partant.
 - **LNX-72** Barre et dock : BA1 à BA5 par les réglages de COSMIC, applet « pastille d'état » (SS1), îlot (BA3) qui sert aussi d'annonce (SS2).
@@ -52,4 +54,4 @@ Après L6. Chaque lot = une PR vers `milestone/L7`, rien de codé avant la fin d
 - **LNX-77** Parallax des espaces et des états : fond agrandi, couches à vitesses différentes (PX1, PX3).
 - **LNX-78** Veille en courbes de niveau (VR2) et démarrage Plymouth (VR3, partie PHASMA).
 - **LNX-79** Animations des surfaces PHASMA (MB1 à MB5) et cadre des apps PHASMA (FE2, FE4).
-- Hors L7 tant que Q-07 n'est pas tranchée : animations des fenêtres des autres apps, VR1, liseré irisé.
+- Hors L7 (Q-07 : on attend COSMIC Epoch 3) : animations des fenêtres des autres apps, VR1, liseré irisé.
