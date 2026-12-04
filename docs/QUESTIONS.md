@@ -55,3 +55,6 @@ Chaque lot = une PR vers `milestone/L7`. Accord de Timothe pour coder sans atten
 - **LNX-78** Veille en courbes de niveau (VR2) et démarrage Plymouth (VR3, partie PHASMA).
 - **LNX-79** Animations des surfaces PHASMA (MB1 à MB5) et cadre des apps PHASMA (FE2, FE4).
 - Hors L7 (Q-07 : on attend COSMIC Epoch 3) : animations des fenêtres des autres apps, VR1, liseré irisé.
+
+## Q-09 — Touche du tableau de bord WD4 (2026-12-04, ouverte)
+Le rapport de DA met le tableau de bord sur Super + W. Dans COSMIC, Super + W montre déjà les espaces de travail. Codé comme le rapport : Super + W ouvre le tableau de bord (raccourci de l'utilisateur, qui passe devant celui du système), les espaces de travail restent accessibles par la barre. Autre choix possible : Super + D (libre dans COSMIC). À trancher par Timothe ; le changement tient en une ligne (`DASHBOARD_KEY`).
