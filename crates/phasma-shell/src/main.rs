@@ -65,9 +65,9 @@ const USAGE: &str = "Usage :
   phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
   phasma-shell pages new [après-page] | delete <page> | home <page>
   phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
+      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
   phasma-shell pages place <page> <widget> <x> <y>
       Place d'un widget libre (WD1), en fractions de l'écran de 0 à 1 (coin haut-gauche).
-      Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
   phasma-shell widget-add <widget.json> [--reseau-local]
       Installe un widget (format Android) dans ~/.config/phasma/widgets. --reseau-local
       l'autorise à appeler la machine ou le réseau local (refusé sinon).
