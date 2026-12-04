@@ -77,6 +77,9 @@ const USAGE: &str = "Usage :
   phasma-shell state activate <état> | deactivate | suspend | resume <état> | dismiss <état>
       Active à la main, désactive définitivement, met en pause (page à gauche), reprend, ou
       retire un état en pause. L'accueil applique le changement dans les 2 s.
+  phasma-shell states-editor [état]
+      Ouvre l'éditeur des Screen States (SS4) : quand (à la main, planning, condition), alors
+      (style imposé, couleur, priorité, affichage), frise de la semaine et aperçu.
   phasma-shell state style <état> <style|aucun>
       Style imposé pendant l'état (D1 à D5, ou MATRIX, STRATA, SPECTRE, INSTRUMENT, INDEX).
   phasma-shell style
@@ -84,7 +87,8 @@ const USAGE: &str = "Usage :
   phasma-shell style set <réglage> <valeur> | style reset <réglage>
       Réglages : style (D1 à D5), accent (#RRGGBB), radius (0 à 32), typeface, bar (BA1 à BA5),
       frame (FE1 à FE5), cursor (CU1 à CU5), launcher (LA1 à LA4), widgets (WD1 à WD3),
-      widget-look (WS1 à WS5), motion (MB1 à MB5), signals (SS1,SS2,SS3), dashboard,
+      widget-look (WS1 à WS5), motion (MB1 à MB5), parallax (PX1, PX3 : pages à l'horizontale,
+      Screen States à la verticale), signals (SS1,SS2,SS3), dashboard,
       reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.
       Avec cosmic on (défaut), le thème de COSMIC suit le style ; cosmic off remet les réglages
       de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant) : un réglage
@@ -134,6 +138,8 @@ fn main() -> ExitCode {
         ["launch", app] => report(launch(app)),
         ["home"] => report(home()),
         ["applet"] => report(applet()),
+        ["states-editor"] => report(states_editor(None)),
+        ["states-editor", id] => report(states_editor(Some(id))),
         ["launcher"] => report(launcher()),
         ["dashboard"] => report(dashboard()),
         ["pages", rest @ ..] => report(pages(rest)),
@@ -792,6 +798,22 @@ fn applet() -> Result<(), String> {
     })
 }
 
+/// Éditeur des Screen States (SS4) : une fenêtre.
+fn states_editor(open: Option<&str>) -> Result<(), String> {
+    use std::sync::Arc;
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let (d1, d2, d3, d4) = (dir.clone(), dir.clone(), dir.clone(), dir);
+    phasma_home::editor::run(phasma_home::editor::EditorFlags {
+        load: Arc::new(move || states_store::load_all(&d1).0.into_values().collect()),
+        read: Arc::new(move |id| states_store::read_state(&d2, id)),
+        write: Arc::new(move |id, text| states_store::write_state(&d3, id, text)),
+        remove: Arc::new(move |id| states_store::remove_state(&d4, id)),
+        accent: load_style().look().accent,
+        open: open.map(str::to_owned),
+    })
+}
+
 fn widgets_dir() -> Result<std::path::PathBuf, String> {
     widgets_store::config_dir()
         .map(|d| d.join("widgets"))
@@ -1054,6 +1076,7 @@ fn print_look(l: &phasma_core::style::Look) {
         }
     );
     println!("  animations {} {}", l.motion.code(), l.motion.label());
+    println!("  navigation {} {}", l.parallax.code(), l.parallax.label());
     let sig: Vec<&str> = l.signals.iter().map(|s| s.code()).collect();
     println!(
         "  signaux des états : {}",

@@ -10,6 +10,7 @@ pub mod model;
 
 mod app;
 pub mod applet;
+pub mod editor;
 mod look;
 mod writer;
 
