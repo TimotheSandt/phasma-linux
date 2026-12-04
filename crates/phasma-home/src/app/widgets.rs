@@ -289,14 +289,21 @@ impl HomeApp {
 
     /// Super + W : montre ou cache le tableau de bord (WD4) sur l'écran actif.
     pub(super) fn toggle_dashboard(&mut self) -> cosmic::app::Task<Message> {
+        let mut gone = cosmic::app::Task::none();
         if let Some(id) = self.dashboard {
-            // Fermé en l'animant ; il s'en va à la fin de l'animation.
-            self.leave(id, self.look.motion);
-            return cosmic::app::Task::none();
+            if !self.leaving(id) {
+                // Fermé en l'animant ; il s'en va à la fin de l'animation.
+                self.leave(id, self.look.motion);
+                return cosmic::app::Task::none();
+            }
+            // Rouvert pendant sa fermeture : l'ancien s'en va tout de suite.
+            self.dashboard = None;
+            self.appear.remove(&id);
+            gone = destroy_layer_surface(id);
         }
         if !self.look.dashboard {
             eprintln!("tableau de bord désactivé (phasma-shell style set dashboard on)");
-            return cosmic::app::Task::none();
+            return gone;
         }
         let id = SurfaceId::unique();
         self.dashboard = Some(id);
@@ -321,7 +328,7 @@ impl HomeApp {
             ),
         ));
         // Tous les widgets installés sont appelés, pas seulement ceux posés.
-        cosmic::app::Task::batch([open, self.refresh_widgets()])
+        cosmic::app::Task::batch([gone, open, self.refresh_widgets()])
     }
 
     /// Une carte en grand, toujours sur un fond (lisible par-dessus les fenêtres).

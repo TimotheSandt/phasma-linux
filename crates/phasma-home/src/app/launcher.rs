@@ -129,6 +129,14 @@ const FR_MONTHS: [&str; 12] = [
 
 impl HomeApp {
     pub(super) fn toggle_launcher(&mut self) -> cosmic::app::Task<Message> {
+        // Rouvert pendant sa fermeture : l'ancien s'en va tout de suite, un nouveau s'ouvre.
+        let mut gone = cosmic::app::Task::none();
+        if self.launcher_leaving()
+            && let Some(old) = self.launcher.take()
+        {
+            self.appear.remove(&old.surface);
+            gone = destroy_layer_surface(old.surface);
+        }
         if self.launcher.is_some() {
             return self.close_launcher();
         }
@@ -167,7 +175,7 @@ impl HomeApp {
                 None,
             ),
         ));
-        cosmic::app::Task::batch([open, focus()])
+        cosmic::app::Task::batch([gone, open, focus()])
     }
 
     /// Ferme le lanceur en l'animant ; il s'en va à la fin de l'animation.
