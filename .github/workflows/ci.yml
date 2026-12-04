@@ -77,6 +77,8 @@ jobs:
         run: scripts/test-lanceur-sway.sh target/debug "$RUNNER_TEMP/demo/lanceur"
       - name: Widgets sur sway sans écran (WD1 libres, WD2 colonne, WD4 tableau de bord)
         run: scripts/test-widgets-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/widgets"
+      - name: Screen States sur sway sans écran (SS3 bords, PX3 navigation, SS4 éditeur)
+        run: scripts/test-etats-sway.sh target/debug "$RUNNER_TEMP/demo/etats"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4
