@@ -83,7 +83,7 @@ jobs:
         run: scripts/test-parallax-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/parallax"
       - name: Veille en courbes de niveau sur sway sans écran (VR2, à la demande et après une minute)
         run: scripts/test-veille-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/veille"
-      - name: Thème de démarrage Plymouth (VR3 : couches, script, installation dans l'image)
+      - name: "Thème de démarrage Plymouth (VR3 : couches, script, installation dans l'image)"
         run: scripts/test-demarrage.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/demarrage"
       - name: Animations MB1 à MB5 et cadres FE2, FE4 sur sway sans écran
         run: scripts/test-animations-sway.sh target/debug "$RUNNER_TEMP/demo/animations"
