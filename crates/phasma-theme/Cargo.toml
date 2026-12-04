@@ -13,6 +13,8 @@ serde.workspace = true
 # Même révision que libcosmic (Cargo.lock) : mêmes formats de réglages que COSMIC.
 cosmic-theme = { git = "https://github.com/pop-os/libcosmic.git" }
 cosmic-config = { git = "https://github.com/pop-os/libcosmic.git" }
+# Raccourcis de COSMIC (touche Super, LNX-74), même révision que libcosmic (Cargo.lock).
+cosmic-settings-config = { git = "https://github.com/pop-os/cosmic-settings-daemon" }
 # Curseurs (LNX-73) : tracés SVG rendus en images (déjà dans l'arbre par libcosmic).
 resvg = { version = "0.45", default-features = false }
 
