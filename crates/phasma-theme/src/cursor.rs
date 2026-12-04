@@ -345,13 +345,8 @@ const ABSENT: &str = "absent";
 /// fois, son `index.theme` est gardé dans `backup` (ou noté absent).
 pub fn point_default(icons: &Path, backup: &Path) -> Result<(), String> {
     let file = icons.join(DEFAULT_THEME);
-    if !backup.exists() {
-        std::fs::create_dir_all(backup).map_err(|e| at(backup, &e))?;
-        if file.is_file() {
-            std::fs::copy(&file, backup.join("index.theme")).map_err(|e| at(&file, &e))?;
-        } else {
-            std::fs::write(backup.join(ABSENT), "").map_err(|e| at(backup, &e))?;
-        }
+    if !backup_complete(backup) {
+        save_default(&file, backup)?;
     }
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| at(parent, &e))?;
@@ -361,6 +356,34 @@ pub fn point_default(icons: &Path, backup: &Path) -> Result<(), String> {
         format!("[Icon Theme]\n# Écrit par PHASMA (phasma-shell style set cosmic off pour remettre)\nInherits={THEME},Adwaita\n"),
     )
     .map_err(|e| at(&file, &e))
+}
+
+/// Sauvegarde faite jusqu'au bout : elle contient l'ancien `index.theme`, ou la note « absent ».
+fn backup_complete(backup: &Path) -> bool {
+    backup.join("index.theme").is_file() || backup.join(ABSENT).is_file()
+}
+
+/// Sauvegarde du thème `default` écrite à côté puis renommée d'un coup : `backup` n'existe
+/// jamais à moitié. Un reste d'une sauvegarde interrompue est remplacé.
+fn save_default(file: &Path, backup: &Path) -> Result<(), String> {
+    let tmp = backup.with_extension(format!("{}.tmp", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let result = (|| {
+        std::fs::create_dir_all(&tmp).map_err(|e| at(&tmp, &e))?;
+        if file.is_file() {
+            std::fs::copy(file, tmp.join("index.theme")).map_err(|e| at(file, &e))?;
+        } else {
+            std::fs::write(tmp.join(ABSENT), "").map_err(|e| at(&tmp, &e))?;
+        }
+        if backup.exists() {
+            std::fs::remove_dir_all(backup).map_err(|e| at(backup, &e))?;
+        }
+        std::fs::rename(&tmp, backup).map_err(|e| at(backup, &e))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result
 }
 
 /// Remet le thème `default` d'avant PHASMA et retire `phasma-curseur`. Renvoie vrai si quelque
