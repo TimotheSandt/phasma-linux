@@ -7,6 +7,9 @@ use std::path::PathBuf;
 pub const SOCKET_NAME: &str = "phasma-lanceur.sock";
 /// Message envoyé : montrer le lanceur, ou le cacher s'il est montré.
 pub const TOGGLE: &[u8] = b"basculer";
+/// Message envoyé par `phasma-shell dashboard` (Super + W) : montrer ou cacher le tableau de
+/// bord des widgets (WD4, LNX-75), sur le même socket.
+pub const DASHBOARD: &[u8] = b"tableau";
 
 pub fn socket_path(runtime_dir: Option<&str>) -> Option<PathBuf> {
     runtime_dir

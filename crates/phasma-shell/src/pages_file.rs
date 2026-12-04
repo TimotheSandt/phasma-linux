@@ -103,11 +103,13 @@ mod tests {
                     name: Some("Travail".into()),
                     apps: vec!["org.mozilla.firefox".into()],
                     widgets: vec![],
+                    spots: Default::default(),
                 },
                 Page {
                     name: None,
                     apps: vec!["com.system76.CosmicTerm".into(), "gimp".into()],
                     widgets: vec![],
+                    spots: Default::default(),
                 },
             ],
         };

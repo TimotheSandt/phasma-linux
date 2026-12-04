@@ -5,7 +5,7 @@
 //! Pur : le modèle et ses opérations. Le fichier (`~/.config/phasma/pages.toml`) est lu et écrit
 //! par `phasma-shell`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -52,6 +52,38 @@ pub struct Page {
     /// Identifiants des widgets (`widget::WidgetDefinition::id`) posés sur la page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub widgets: Vec<String>,
+    /// Place des widgets libres (WD1, LNX-75) : coin haut-gauche en fraction de l'écran (0 à 1).
+    /// Un widget sans place prend celle de `default_spot`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub spots: BTreeMap<String, [f32; 2]>,
+}
+
+/// Place par défaut du `index`e widget libre : en colonne à droite, de haut en bas.
+pub fn default_spot(index: usize) -> [f32; 2] {
+    [0.70, (0.12 + 0.22 * index as f32).min(0.85)]
+}
+
+/// Place bornée à l'écran (une carte ne part jamais entièrement hors du bord).
+pub fn clamp_spot(x: f32, y: f32) -> [f32; 2] {
+    let c = |v: f32| {
+        if v.is_finite() {
+            v.clamp(0.0, 0.95)
+        } else {
+            0.0
+        }
+    };
+    [c(x), c(y)]
+}
+
+impl Page {
+    /// Place d'un widget libre de la page (WD1).
+    pub fn spot(&self, widget: &str) -> [f32; 2] {
+        if let Some([x, y]) = self.spots.get(widget) {
+            return clamp_spot(*x, *y);
+        }
+        let i = self.widgets.iter().position(|w| w == widget).unwrap_or(0);
+        default_spot(i)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -95,6 +127,7 @@ impl Home {
                     name: None,
                     apps,
                     widgets: Vec::new(),
+                    spots: Default::default(),
                 },
                 Page::default(),
             ],
@@ -170,6 +203,17 @@ impl Home {
             .position(|w| w == widget)
             .ok_or_else(|| PageError::WidgetNotThere(widget.into(), page))?;
         p.widgets.remove(i);
+        p.spots.remove(widget);
+        Ok(())
+    }
+
+    /// Pose un widget libre (WD1) à `(x, y)`, fractions de l'écran.
+    pub fn set_spot(&mut self, page: usize, widget: &str, x: f32, y: f32) -> Result<(), PageError> {
+        let p = self.page_mut(page)?;
+        if !p.widgets.iter().any(|w| w == widget) {
+            return Err(PageError::WidgetNotThere(widget.into(), page));
+        }
+        p.spots.insert(widget.to_string(), clamp_spot(x, y));
         Ok(())
     }
 
@@ -264,11 +308,13 @@ mod tests {
                     name: Some("Travail".into()),
                     apps: vec!["a".into(), "b".into()],
                     widgets: vec![],
+                    spots: Default::default(),
                 },
                 Page {
                     name: None,
                     apps: vec!["c".into()],
                     widgets: vec![],
+                    spots: Default::default(),
                 },
                 Page::default(),
             ],
@@ -366,6 +412,7 @@ mod tests {
                 name: None,
                 apps: vec!["a".into(), "a".into(), "b".into()],
                 widgets: vec![],
+                spots: Default::default(),
             }],
         }
         .normalized();
@@ -397,6 +444,26 @@ mod tests {
             Err(PageError::WidgetNotThere("f1".into(), 1))
         );
         assert_eq!(h.add_widget(5, "x"), Err(PageError::NoPage(5)));
+    }
+
+    #[test]
+    fn free_widgets_have_spots() {
+        let mut h = home3();
+        h.add_widget(0, "meteo").unwrap();
+        h.add_widget(0, "f1").unwrap();
+        assert_eq!(h.pages[0].spot("meteo"), default_spot(0));
+        assert_eq!(h.pages[0].spot("f1"), default_spot(1));
+        assert!(default_spot(1)[1] > default_spot(0)[1], "en colonne");
+        h.set_spot(0, "f1", 0.1, 2.0).unwrap();
+        assert_eq!(h.pages[0].spot("f1"), [0.1, 0.95], "borné à l'écran");
+        h.set_spot(0, "f1", f32::NAN, -1.0).unwrap();
+        assert_eq!(h.pages[0].spot("f1"), [0.0, 0.0]);
+        assert_eq!(
+            h.set_spot(1, "f1", 0.5, 0.5),
+            Err(PageError::WidgetNotThere("f1".into(), 1))
+        );
+        h.remove_widget(0, "f1").unwrap();
+        assert!(h.pages[0].spots.is_empty(), "place oubliée avec le widget");
     }
 
     #[test]
