@@ -13,6 +13,13 @@ serde.workspace = true
 # Même révision que libcosmic (Cargo.lock) : mêmes formats de réglages que COSMIC.
 cosmic-theme = { git = "https://github.com/pop-os/libcosmic.git" }
 cosmic-config = { git = "https://github.com/pop-os/libcosmic.git" }
+# Curseurs (LNX-73) : tracés SVG rendus en images (déjà dans l'arbre par libcosmic).
+resvg = { version = "0.45", default-features = false }
+
+[dev-dependencies]
+# Lecteur XCursor des compositeurs (smithay, wayland-cursor) : relit nos fichiers.
+xcursor = "0.3"
+image.workspace = true
 
 [lints]
 workspace = true

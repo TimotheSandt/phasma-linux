@@ -1,11 +1,12 @@
 //! Le style PHASMA appliqué à COSMIC (LNX-71, LNX-72) : on écrit les réglages que COSMIC sait
 //! lire (thème clair ou sombre, accent, arrondis, verre, liseré de la fenêtre active, fond des
-//! apps, police ; place et aspect de la barre et du dock), exactement comme le font
+//! apps, police ; place et aspect de la barre et du dock ; curseurs), exactement comme le font
 //! `cosmic-settings` et `cosmic-panel`, sans modifier COSMIC (Q-07).
 //!
 //! Avant la première écriture, les réglages de l'utilisateur sont copiés tels quels
 //! ([`snapshot`]) ; `restore` les remet à l'identique.
 
+pub mod cursor;
 pub mod panel;
 pub mod snapshot;
 pub mod theme;
@@ -54,11 +55,19 @@ pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, St
     let home =
         config_home().ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
     let backup = backup_dir().ok_or("dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)")?;
+    let icons =
+        cursor::icons_dir().ok_or("dossier des icônes introuvable (ni XDG_DATA_HOME ni HOME)")?;
+    let cursor_backup = backup.with_file_name("curseur-avant");
     if enabled {
         let a = theme::apply(look, &home, &backup)?;
         let p = panel::apply(look, &home, &backup)?;
+        cursor::write_theme(&icons, look.cursor, look.accent)?;
+        cursor::point_default(&icons, &cursor_backup)?;
+        let cursor_note = cursor::session_override(std::env::var("XCURSOR_THEME").ok().as_deref())
+            .map(|t| format!(" ; XCURSOR_THEME={t} passe avant"))
+            .unwrap_or_default();
         Ok(format!(
-            "COSMIC : thème {} au style {}, accent {}, barre {} ({}){}",
+            "COSMIC : thème {} au style {}, accent {}, barre {} ({}), curseurs {}{cursor_note}{}",
             if a.light { "clair" } else { "sombre" },
             look.tokens.style.label(),
             a.accent,
@@ -68,13 +77,14 @@ pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, St
             } else {
                 "sans dock"
             },
+            look.cursor.code(),
             if a.saved {
                 format!(" (réglages d'avant gardés dans {})", backup.display())
             } else {
                 String::new()
             }
         ))
-    } else if theme::restore(&home, &backup)? {
+    } else if cursor::restore(&icons, &cursor_backup)? | theme::restore(&home, &backup)? {
         Ok("COSMIC : réglages d'avant PHASMA remis".into())
     } else {
         Ok("COSMIC : rien à remettre".into())

@@ -104,6 +104,8 @@ pub fn builder_for(look: &Look, base: ThemeBuilder) -> ThemeBuilder {
         frosted_panel: glass,
         frosted_applets: glass,
         font: FontConfig::new(t.body_family),
+        // Curseurs du style (LNX-73), pour les COSMIC qui lisent ce réglage.
+        cursor_theme: Some(crate::cursor::THEME.into()),
         ..base
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test des styles du bureau (LNX-70 à LNX-72) sur sway sans écran : l'accueil dessine ses cartes avec les
+# Test des styles du bureau (LNX-70 à LNX-73) sur sway sans écran : l'accueil dessine ses cartes avec les
 # couleurs du style choisi (`phasma-shell style set`), et un Screen State actif impose le sien.
 # Paquets (Ubuntu) : sway grim mesa-vulkan-drivers python3.
 #
@@ -90,12 +90,21 @@ sleep 3
 grep -q "Dock" "$cosmic/com.system76.CosmicPanel/v1/entries" && { echo "KO dock gardé en BA2"; exit 1; }
 grep -qx "Bottom" "$cosmic/com.system76.CosmicPanel.Panel/v1/anchor" || { echo "KO barre pas en bas en BA2"; exit 1; }
 echo "OK barre de COSMIC : pastille d'état, BA2 en barre unique en bas sans dock"
+# Curseurs (LNX-73) : D4 = CU5 réticule, thème XCursor écrit et hérité par « default ».
+icons=$XDG_DATA_HOME/icons
+grep -q "CU5" "$icons/phasma-curseur/index.theme" || { echo "KO thème de curseurs"; exit 1; }
+for c in default pointer text wait progress; do
+  head -c 4 "$icons/phasma-curseur/cursors/$c" | grep -q Xcur || { echo "KO curseur $c"; exit 1; }
+done
+grep -q "Inherits=phasma-curseur" "$icons/default/index.theme" || { echo "KO default n'hérite pas"; exit 1; }
+echo "OK curseurs CU5 écrits et pris par le thème default"
 "$target/phasma-shell" style set cosmic off | tail -1 | tee "$out/cosmic-off.txt"
 grep -q "réglages d'avant PHASMA remis" "$out/cosmic-off.txt"
 [ ! -e "$cosmic/com.system76.CosmicTheme.Mode" ] || { echo "KO réglages de COSMIC pas remis"; exit 1; }
 # La barre retrouve ses applets d'avant, sans réglage PHASMA.
 [ ! -e "$cosmic/com.system76.CosmicPanel.Panel/v1/anchor" ] && grep -q CosmicAppletPower "$barre/plugins_wings" \
   && ! grep -q "fr.phasma.StateApplet" "$barre/plugins_wings" || { echo "KO barre de COSMIC pas remise"; exit 1; }
+[ ! -e "$icons/phasma-curseur" ] && [ ! -e "$icons/default" ] || { echo "KO curseurs pas remis"; exit 1; }
 
 # Annonce de bascule (SS2) : un état qui démarre de lui-même (planning toute la journée) s'annonce
 # en haut de l'écran, dans sa couleur (#00C853), puis l'annonce part seule après 6 s.
@@ -123,4 +132,4 @@ for _ in $(seq 20); do
 done
 check "$out/pastille.png" "#00C853" 20 8
 kill $applet
-echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur, thème et barre de COSMIC, annonce, pastille"
+echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur, thème, barre et curseurs de COSMIC, annonce, pastille"
