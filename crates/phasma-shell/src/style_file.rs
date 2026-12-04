@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use phasma_core::style::{
     BarLayout, CursorStyle, LauncherLayout, LauncherStyle, Motion, Parallax, RADIUS_RANGE, Rgba,
-    StateSignal, StyleSettings, Typeface, WidgetLook, WidgetPlacement, WindowFrame,
+    SLEEP_RANGE, StateSignal, StyleSettings, Typeface, WidgetLook, WidgetPlacement, WindowFrame,
 };
 
 pub const VENDOR_FILE: &str = "/usr/share/phasma/style.toml";
@@ -82,7 +82,8 @@ pub fn save(file: &Path, s: &StyleSettings) -> Result<(), String> {
 
 /// Réglages modifiables par `style set <clé> <valeur>` et `style reset <clé>`.
 pub const KEYS: &str = "style, accent, radius, typeface, bar, frame, cursor, launcher, widgets, \
-                        widget-look, motion, parallax, signals, dashboard, reduce-motion, cosmic";
+                        widget-look, motion, parallax, signals, dashboard, reduce-motion, sleep, \
+                        cosmic";
 
 fn on_off(v: &str) -> Result<bool, String> {
     match v {
@@ -205,6 +206,15 @@ pub fn set(s: &mut StyleSettings, key: &str, value: Option<&str>) -> Result<(), 
         ("signals", None) => s.signals = defaults.signals,
         ("dashboard", v) => s.dashboard = v.map_or(Ok(defaults.dashboard), on_off)?,
         ("reduce-motion", v) => s.reduce_motion = v.map_or(Ok(defaults.reduce_motion), on_off)?,
+        ("sleep", Some("off" | "non" | "0")) => s.sleep_after = 0,
+        ("sleep", Some(v)) => {
+            s.sleep_after = v
+                .parse()
+                .ok()
+                .filter(|m| SLEEP_RANGE.contains(m))
+                .ok_or_else(|| format!("sleep « {v} » : minutes de 1 à 240, ou off"))?;
+        }
+        ("sleep", None) => s.sleep_after = defaults.sleep_after,
         ("cosmic", v) => s.cosmic = v.map_or(Ok(defaults.cosmic), on_off)?,
         _ => return Err(format!("réglage « {key} » inconnu : {KEYS}")),
     }
@@ -252,6 +262,7 @@ mod tests {
             ("cursor", "CU4"),
             ("signals", "SS1, SS3, SS1"),
             ("dashboard", "off"),
+            ("sleep", "12"),
         ] {
             set(&mut s, k, Some(v)).unwrap();
         }
@@ -259,7 +270,12 @@ mod tests {
         assert!(text.contains("style = \"INSTRUMENT\""), "{text}");
         assert!(text.contains("bar = \"BA3\""), "{text}");
         assert!(text.contains("signals = [\"SS1\", \"SS3\"]"), "{text}");
+        assert!(text.contains("sleep_after = 12"), "{text}");
         assert_eq!(from_toml(&text).unwrap(), s);
+        set(&mut s, "sleep", Some("off")).unwrap();
+        assert_eq!(s.sleep_after, 0);
+        set(&mut s, "sleep", None).unwrap();
+        assert_eq!(s.sleep_after, 5);
         set(&mut s, "bar", None).unwrap();
         assert_eq!(s.bar, None);
         set(&mut s, "signals", None).unwrap();
@@ -276,6 +292,8 @@ mod tests {
             ("bar", "BA6"),
             ("signals", "SS4"),
             ("dashboard", "peut-être"),
+            ("sleep", "0.5"),
+            ("sleep", "241"),
             ("couleur", "x"),
         ] {
             assert!(set(&mut s, k, Some(v)).is_err(), "{k} {v}");

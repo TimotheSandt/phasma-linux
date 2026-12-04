@@ -9,6 +9,7 @@ pub mod jsonpath;
 pub mod launcher;
 pub mod pages;
 pub mod pointer;
+pub mod sleep;
 pub mod state_edit;
 pub mod states;
 pub mod style;
