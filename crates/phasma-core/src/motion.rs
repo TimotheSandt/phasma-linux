@@ -146,6 +146,15 @@ pub fn finished(motion: Motion, elapsed_ms: f32, closing: bool) -> bool {
     elapsed_ms >= duration_ms(motion, closing) as f32
 }
 
+/// Ralentissement des animations lu dans `PHASMA_MOTION_SCALE` : 1 sans valeur ou valeur
+/// illisible, borné entre 1 et 20.
+pub fn time_scale(value: Option<&str>) -> f32 {
+    value
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(1.0, |v| v.clamp(1.0, 20.0))
+}
+
 /// Moment où la vague passe sur le carré (`col`, `row`) d'une grille `cols` × `rows`, entre 0 et
 /// 1 : en diagonale depuis le coin haut gauche, avec un peu de désordre pour que la vague
 /// grésille.
@@ -196,6 +205,17 @@ mod tests {
                 "{m:?} : {start:?}"
             );
         }
+    }
+
+    #[test]
+    fn time_scale_reads_a_bounded_factor() {
+        assert_eq!(time_scale(None), 1.0);
+        assert_eq!(time_scale(Some("8")), 8.0);
+        assert_eq!(time_scale(Some(" 2.5 ")), 2.5);
+        assert_eq!(time_scale(Some("100")), 20.0);
+        assert_eq!(time_scale(Some("0.1")), 1.0);
+        assert_eq!(time_scale(Some("vite")), 1.0);
+        assert_eq!(time_scale(Some("NaN")), 1.0);
     }
 
     #[test]

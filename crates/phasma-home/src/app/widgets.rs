@@ -90,6 +90,7 @@ impl HomeApp {
     ) -> cosmic::app::Task<Message> {
         let id = SurfaceId::unique();
         self.extras.insert(id, (kind, main));
+        self.appear(id, self.look.motion, self.dock_distance());
         let settings = move |_: &mut HomeApp| match kind {
             Extra::Free => SctkLayerSurfaceSettings {
                 id,
@@ -204,7 +205,7 @@ impl HomeApp {
             .width(Length::Fill)
             .height(Length::Fill)
             .class({
-                let style = look::panel_style(&self.look, 0.35);
+                let style = look::panel_style(self.vlook(), 0.35);
                 cosmic::theme::Container::custom(move |_| container::Style {
                     border: Border::default(),
                     ..style
@@ -224,7 +225,7 @@ impl HomeApp {
             .map(|w| {
                 let [x, y] = self.spot_of(page, w);
                 let label = self.widgets.get(w).map_or(w.as_str(), |c| c.label.as_str());
-                let style = look::selected_style(&self.look);
+                let style = look::selected_style(self.vlook());
                 let handle = widget::mouse_area(
                     container(text(format!("✥ {label}")).size(13))
                         .padding([6, 10])
@@ -288,8 +289,10 @@ impl HomeApp {
 
     /// Super + W : montre ou cache le tableau de bord (WD4) sur l'écran actif.
     pub(super) fn toggle_dashboard(&mut self) -> cosmic::app::Task<Message> {
-        if let Some(id) = self.dashboard.take() {
-            return destroy_layer_surface(id);
+        if let Some(id) = self.dashboard {
+            // Fermé en l'animant ; il s'en va à la fin de l'animation.
+            self.leave(id, self.look.motion);
+            return cosmic::app::Task::none();
         }
         if !self.look.dashboard {
             eprintln!("tableau de bord désactivé (phasma-shell style set dashboard on)");
@@ -297,6 +300,7 @@ impl HomeApp {
         }
         let id = SurfaceId::unique();
         self.dashboard = Some(id);
+        self.appear(id, self.look.motion, self.dock_distance());
         let open = cosmic::task::message(cosmic::Action::Surface(
             cosmic::surface::action::app_layer_shell(
                 |_| Default::default(),
@@ -327,7 +331,7 @@ impl HomeApp {
         let mut col = widget::column::with_capacity(6).spacing(8).push(
             text(card.label.clone())
                 .size(20)
-                .font(look::display_font(self.look.typeface, true)),
+                .font(look::display_font(self.vlook().typeface, true)),
         );
         match st.and_then(|s| s.values.as_ref()) {
             Some(reading) => {
@@ -350,7 +354,7 @@ impl HomeApp {
         if let Some(e) = st.and_then(|s| s.error.as_ref()) {
             col = col.push(text(e.clone()).size(12));
         }
-        let style = look::card_style(&self.look, true);
+        let style = look::card_style(self.vlook(), true);
         Some(
             widget::mouse_area(
                 container(col)
@@ -390,7 +394,7 @@ impl HomeApp {
         }
         let title = text("Tableau de bord")
             .size(28)
-            .font(look::display_font(self.look.typeface, true));
+            .font(look::display_font(self.vlook().typeface, true));
         let body = widget::column::with_capacity(2)
             .push(title)
             .push(widget::scrollable(
@@ -398,7 +402,9 @@ impl HomeApp {
             ))
             .spacing(SPACING)
             .align_x(Alignment::Center);
-        let ink = look::color(self.look.tokens.ink);
+        let ink = look::color(self.vlook().tokens.ink);
+        let dim = 0.62 * self.vlook().opacity;
+        let body = self.squares_over(id, body.into());
         widget::mouse_area(
             container(body)
                 .padding([TOP + SPACING, 2.0 * SPACING])
@@ -407,7 +413,7 @@ impl HomeApp {
                 .class(cosmic::theme::Container::custom(move |_| {
                     container::Style {
                         // Les fenêtres dessous, assombries.
-                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.62))),
+                        background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, dim))),
                         text_color: Some(ink),
                         ..Default::default()
                     }
