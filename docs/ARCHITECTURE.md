@@ -52,3 +52,10 @@ Moteur porté d'Android (`phasma_core::states`, mêmes règles que `screenstates
  "apps": ["f1tv"], "widgets": ["f1"]}
 ```
 `trigger` a exactement le format de `ScreenStateEntity.triggerJson` d'Android (`manual`, `api`, `schedule`, `combined` ; `{}` = manuel). `widgetId` et `field` désignent un widget installé et l'`id` d'un de ses champs. L'état du moteur (actif, pile des états en pause, refus) est dans `$XDG_STATE_HOME/phasma/screen-states.json`. L'accueil évalue les déclencheurs (anti-rebond 30 s, toutes les 30 s et à chaque donnée) et applique les décisions ; `phasma-shell state …` agit comme l'utilisateur.
+
+## Styles du bureau (L7, refonte de la DA)
+Choix de Timothe dans `QUESTIONS.md` Q-06 ; rapport : `docs/design/2026-12-03-refonte-da-bureau.html`.
+- `phasma_core::style` (LNX-70) : les styles d'Android (`LauncherStyle`, mêmes noms stockés : `MATRIX`, `STRATA`, `SPECTRE`, `INSTRUMENT`, `INDEX`, plus `GLASSY` et `OPAQUE`), et pour chacun ses jetons (`StyleTokens` : couleurs, arrondi, polices TY1 à TY5, barre, cadre des fenêtres, curseur, lanceur, widgets, animations), repris du rapport. Les options du rapport sont des énumérations dont le code (`BA3`, `FE2`, `CU4`…) est aussi la forme stockée.
+- Choix de l'utilisateur : `~/.config/phasma/style.toml` (`StyleSettings`, sinon `/usr/share/phasma/style.toml`, sinon D2). Chaque réglage absent prend la valeur du style. Tout ce qui est Oui ou Bof dans Q-06 est un choix offert.
+- Style imposé par un Screen State : `launcherStyle` dans le JSON de l'état (nom d'Android) et `accentColor` (ARGB, comme `ScreenStateEntity`). Règle d'Android T-110 : un autre style apporte tout son aspect (accent, arrondi, police, cadre, curseur, cartes, animations) ; l'organisation (place de la barre, lanceur, place des widgets, signaux) reste celle de l'utilisateur. `StyleSettings::look_for(état actif)` donne le `Look` résolu.
+- L'accueil relit `style.toml` toutes les 2 s et recalcule le `Look` à chaque changement d'état.
