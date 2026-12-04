@@ -13,4 +13,4 @@ Un système installable dont le bureau est COSMIC (celui de Pop!_OS) avec le she
 2. Puis l'image système qui l'embarque, construite et mise à jour par la CI.
 
 ## Hors périmètre pour l'instant
-Windows, macOS, remplacement du compositeur, curseur et décorations de fenêtres personnalisés (prévus dans l'ancien concept CustomShell, repoussés).
+Windows, macOS, remplacement du compositeur. Depuis la refonte DA (Q-06, 2026-12-03), les curseurs (thème livré dans l'image) et le cadre des apps de PHASMA entrent dans le périmètre ; les fenêtres des autres apps gardent le dessin de COSMIC, réglé par son thème (voir Q-07).

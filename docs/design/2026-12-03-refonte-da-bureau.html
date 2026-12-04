@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refonte DA du bureau PHASMA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@400..900&family=Geist+Mono:wght@400;600&family=Geist:wght@400;600;700&family=Instrument+Serif&family=Inter+Tight:wght@500;700;800&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&family=Unbounded:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: the same option book as the Android report, now for the PHASMA Linux desktop, shown to one person who picks
+   IDEA a specimen book of laptop screens: every option is a numbered plate you tick Oui, Bof or Non
+   PICTURE one large live desktop (960 x 600, half of a 1920 x 1200 screen) that redraws in the style picked above it
+   COLOUR night ground #0E0F11, ink #EDEDEA, PHASMA red #E5302A as the only page accent; each mock-up carries its style's tokens
+   TYPE Space Grotesk 700 titles + Inter text, as on the Android report
+   LAYOUT laptop: title band, sticky style switcher, the big desktop, then option grids; phone: everything stacks, desktops scale down */
+:root{color-scheme:dark;--bg:#0E0F11;--ink:#EDEDEA;--mut:#A6A6A0;--line:#2A2C30;--pan:#16181B;--pan2:#1D2024;--acc:#E5302A}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);max-width:17em}
+h2{font-size:clamp(26px,3.2vw,36px)}
+h3{font-size:21px}
+p{margin:.4em 0}
+a{color:var(--ink)}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;max-width:66ch;color:#d6d6d1}
+.small{font-size:13px;color:var(--mut)}
+.reco{margin-top:18px;max-width:70ch;padding:14px 18px;border-left:3px solid var(--acc);background:var(--pan);border-radius:0 12px 12px 0}
+.top{border-bottom:1px solid var(--line)}
+.toprow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end}
+.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;font-size:14px;color:var(--mut)}
+.keys b{color:var(--ink);font-family:'Space Grotesk',sans-serif}
+.keys .wide{grid-column:1/-1;margin-top:6px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg)}
+nav.scroll a{flex:none;text-decoration:none;font-size:14px;padding:8px 14px;border-radius:99px;background:var(--pan);border:1px solid var(--line)}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--acc)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:20}}
+.sec{border-bottom:1px solid var(--line)}
+.sechead{margin-bottom:22px}
+.sechead p{max-width:70ch;color:#cfcfca;margin:8px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.gd{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
+.opt{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.opt h3{font-size:18px}
+.opt h3 span,.code{color:var(--acc);font-family:'Space Grotesk',sans-serif}
+.opt p{font-size:14.5px;line-height:1.5;margin:0}
+.opt .vote{margin-top:auto}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#cfcfca;padding:3px 10px;border-radius:99px;background:var(--pan2);border:1px solid var(--line)}
+.tag i{width:8px;height:8px;border-radius:50%}
+.vote{display:flex;gap:6px;padding-top:8px}
+.vote button{flex:1;min-height:40px;font:600 14px Inter,sans-serif;color:var(--ink);background:var(--pan2);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.vote button:hover{border-color:#5a5d63}
+.vote button:focus-visible,.dsw button:focus-visible,.btnp:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.vote button[aria-pressed=true][data-v=oui]{background:#E5302A;border-color:#E5302A;color:#fff}
+.vote button[aria-pressed=true][data-v=bof]{background:#5a5d63;border-color:#5a5d63}
+.vote button[aria-pressed=true][data-v=non]{background:#0E0F11;border-color:#77797e;text-decoration:line-through}
+.dsw{position:sticky;top:0;z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px max(5vw,16px);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+@media(min-width:900px){.dsw{top:57px}}
+.dsw span{font-size:14px;color:var(--mut);margin-right:4px}
+.dsw button{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--pan);color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer}
+.dsw button[aria-pressed=true]{background:var(--ink);color:#0E0F11}
+.hero{max-width:1100px;margin:0 auto}
+.rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(280px,320px);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:14px;margin-top:22px}
+.rail>*{scroll-snap-align:start}
+.meta{font-size:13px;color:var(--mut)}
+.meta b{color:var(--ink);font-weight:600}
+.scrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px;margin-top:14px}
+.scrow figure{margin:0}
+.scrow figcaption{font-size:14px;margin-top:8px;color:#cfcfca}
+.scrow figcaption b{color:var(--ink)}
+.curp{border-radius:12px;padding:18px 10px 12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;background:var(--g);color:var(--ink)}
+.curp figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;font:500 12px var(--fb)}
+.curp .rl{grid-column:1/-1;display:flex;justify-content:center;gap:26px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--ink) 15%,transparent);font:500 11px var(--fl);color:var(--mut);align-items:center}
+.mo{height:190px;border-radius:12px;background:#08090a;position:relative;overflow:hidden}
+.logo{height:150px;border-radius:12px;display:grid;place-items:center;background:#08090a}
+.logo svg{height:110px;width:auto;max-width:88%;color:#EDEDEA}
+.boot{aspect-ratio:16/10;border-radius:10px;background:#000;display:grid;place-items:center;position:relative;color:#EDEDEA}
+.boot svg{width:22%;height:auto}
+.boot i{position:absolute;left:38%;right:38%;bottom:18%;height:3px;border-radius:3px;background:#ffffff22}
+.boot i::after{content:'';position:absolute;inset:0 55% 0 0;border-radius:3px;background:#EDEDEA}
+.lrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lbar{white-space:nowrap;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:8px;background:#000;color:#F4F4F4;font:600 11px 'Space Mono',monospace}
+.lbar svg{width:16px;height:16px}
+.apps4{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.apps4 span{width:42px;height:42px;border-radius:12px;display:grid;place-items:center}
+.apps4 svg{width:30px;height:30px}
+.feas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.feas>div{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:18px}
+.feas h3{display:flex;align-items:center;gap:10px;font-size:19px;margin-bottom:8px}
+.feas h3 i{width:12px;height:12px;border-radius:50%;flex:none}
+.feas ul{margin:0;padding-left:18px;font-size:14.5px}
+.feas li{margin-bottom:6px}
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px;margin:0;padding:0;list-style:none}
+.find li{border-top:2px solid var(--acc);padding-top:10px;font-size:15px}
+.find b{display:block;font-family:'Space Grotesk',sans-serif;font-size:17px;margin-bottom:2px}
+.src{columns:2 320px;column-gap:32px}
+.src li{break-inside:avoid;margin-bottom:12px;font-size:14.5px}
+.ans{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+textarea{width:100%;min-height:170px;font:15px/1.5 'Geist Mono',monospace;color:var(--ink);background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:12px}
+textarea:focus{outline:2px solid var(--acc)}
+.btnp{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--acc);color:#fff;font:600 15px Inter,sans-serif;cursor:pointer;margin-top:10px}
+.float{position:fixed;right:16px;bottom:16px;z-index:30;background:var(--ink);color:#0E0F11;text-decoration:none;font:600 14px Inter,sans-serif;padding:10px 16px;border-radius:99px;box-shadow:0 6px 20px #0008}
+.float[hidden]{display:none}
+@media(max-width:760px){.toprow,.ans,.lrow{grid-template-columns:minmax(0,1fr)}}
+
+/* desktop mock-ups: a 960 x 600 screen scaled to its box; everything inside reads the style's tokens */
+.dw{position:relative;width:100%;aspect-ratio:16/10;border-radius:12px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #34373c}
+.dk{position:absolute;left:0;top:0;width:960px;height:600px;transform:scale(var(--s,.4));transform-origin:0 0;overflow:hidden;background:var(--g);color:var(--ink);font-family:var(--fb)}
+.dk .sc{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.dk .sc.fg{z-index:2;pointer-events:none}
+.dk .ui{position:absolute;inset:0;z-index:4}
+.ui>.x{z-index:6}
+.x{position:absolute}
+.ck{position:absolute;z-index:1;color:var(--ink);font-family:var(--fd);font-weight:var(--dw);line-height:1;letter-spacing:-.03em;white-space:nowrap}
+.dim{position:absolute;inset:0;z-index:3;background:color-mix(in srgb,var(--g) var(--dm),transparent);backdrop-filter:blur(14px)}
+.cur{position:absolute;z-index:9}
+.dt{font:500 14px var(--fl);color:var(--ink);text-shadow:var(--sh);margin:0}
+.row{display:flex;gap:14px}
+.row.wr{flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font:600 11px var(--fl);background:color-mix(in srgb,var(--g) 60%,transparent);color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);white-space:nowrap}
+.chip i{width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.kb{position:absolute;left:0;right:0;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;font:600 12px var(--fl);color:var(--ink)}
+.kb.top{top:0;height:30px}
+.kb.bot{bottom:0;height:48px}
+.kb>span{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.kb .kbc{position:absolute;left:50%;transform:translateX(-50%)}
+.kb .lg svg{width:16px;height:16px;display:block}
+.wsd{display:flex;gap:4px}
+.wsd i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35}
+.wsd i.on{opacity:1;width:14px;border-radius:4px}
+.try{display:flex;align-items:center;gap:8px}
+.try svg{width:14px;height:14px}
+.kb.k-solid{background:var(--g)}
+.kb.top.k-clear{background:linear-gradient(#0007,#0000);text-shadow:var(--sh)}
+.kb.bot.k-clear{background:linear-gradient(#0000,#0008);text-shadow:var(--sh)}
+.kb.k-glass{background:color-mix(in srgb,var(--g) 45%,transparent);backdrop-filter:blur(14px)}
+.kb.k-module{background:var(--sf);padding:0;gap:0}
+.kb.k-module>span:not(.kbc){height:100%;padding:0 14px;border-right:1px solid var(--ln)}
+.kb.k-module>span.kbr{border-right:0;border-left:1px solid var(--ln)}
+.kb.top.k-module{border-bottom:1px solid var(--ln)}
+.kb.bot.k-module{border-top:1px solid var(--ln)}
+.kb.k-color{background:var(--ink);color:var(--g);font-family:var(--fd);font-weight:800}
+.kb.k-color .chip{background:var(--g);color:var(--ink)}
+.kb.bot .tl{width:34px;height:34px}
+.kb.bot .tl svg{width:19px;height:19px}
+.kd{position:absolute;z-index:7;display:flex;align-items:center;gap:8px;padding:7px;border-radius:calc(var(--r) + 4px)}
+.kd.bottom{left:50%;bottom:10px;transform:translateX(-50%)}
+.kd.side{left:10px;top:50%;transform:translateY(-50%);flex-direction:column}
+.kd .tl{width:42px;height:42px}
+.kd .tl svg{width:22px;height:22px}
+.run{position:relative}
+.run::after{content:'';position:absolute;left:50%;bottom:-5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--ink)}
+.kd.side .run::after{left:-5px;top:50%;bottom:auto;margin:-2px 0 0}
+.kd.k-solid{background:var(--g);box-shadow:0 0 0 1px var(--ln)}
+.kd.k-clear{background:color-mix(in srgb,var(--g) 45%,transparent);backdrop-filter:blur(10px)}
+.kd.k-glass{background:color-mix(in srgb,var(--g) 35%,transparent);backdrop-filter:blur(16px);box-shadow:0 0 0 1px #ffffff22}
+.kd.k-module{background:var(--sf);box-shadow:0 0 0 1px var(--ln);border-radius:6px}
+.kd.k-color{background:var(--ink);color:var(--g)}
+.dtx{font:800 15px var(--fd);padding:6px 9px;white-space:nowrap}
+.ki{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:12px;height:34px;padding:0 6px 0 16px;border-radius:99px;font:600 12px var(--fl);white-space:nowrap;background:color-mix(in srgb,var(--g) 50%,transparent);backdrop-filter:blur(14px);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent)}
+.ki b{font:var(--dw) 16px var(--fd)}
+.kt{position:absolute;top:14px;right:16px;z-index:7;font:600 12px var(--fl);text-shadow:var(--sh)}
+.kix{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:8;width:600px;display:flex;align-items:center;gap:12px;padding:12px 14px 12px 18px;border-radius:30px;background:color-mix(in srgb,var(--g) 72%,#000);color:var(--ink);box-shadow:0 12px 34px #0008,0 0 0 1px color-mix(in srgb,var(--ink) 16%,transparent);font-size:13px}
+.kix>span:not(.pill){display:flex;flex-direction:column;flex:1}
+.kix small{font:500 11px var(--fl);color:var(--mut)}
+.hdl{position:absolute;left:50%;width:120px;height:4px;margin-left:-60px;border-radius:4px;background:var(--ink);opacity:.55;z-index:7}
+.hdl.hb{bottom:6px}
+.hdl.ht{top:6px}
+.ghost{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:460px;height:60px;border:1.5px dashed color-mix(in srgb,var(--ink) 55%,transparent);border-radius:calc(var(--r) + 4px);display:grid;place-items:center;font:500 12px var(--fl);color:var(--ink);text-shadow:var(--sh);z-index:7;padding:0 16px;text-align:center}
+.kw{position:absolute;z-index:5;display:flex;flex-direction:column;overflow:hidden;background:var(--wbg);color:var(--wink);--ink:var(--wink);--mut:var(--wmut);border-radius:calc(var(--r)*.6);box-shadow:0 0 0 1px var(--wln),0 20px 44px #0008;font:500 12px var(--fb)}
+.kw:not(.act){box-shadow:0 0 0 1px var(--wln),0 10px 24px #0006}
+.kw:not(.act) .kh{opacity:.65}
+.kh{flex:none;height:36px;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--whd);border-bottom:1px solid var(--wln);font:600 12.5px var(--fb)}
+.kh .tt{flex:1;text-align:center}
+.kh .tt.l{text-align:left}
+.kh .ic svg{width:15px;height:15px;display:block}
+.bt{display:flex;gap:7px}
+.bt i{width:13px;height:13px;border-radius:50%;background:color-mix(in srgb,var(--wink) 18%,transparent)}
+.act .bt i.x{background:var(--wacc)}
+.bt.sq i{width:auto;height:auto;background:none;border-radius:0;font:500 12px var(--fl);font-style:normal;color:var(--wmut)}
+.kwb{flex:1;min-height:0;position:relative}
+.fs{display:grid;grid-template-columns:128px minmax(0,1fr);height:100%}
+.fsd{display:flex;flex-direction:column;gap:2px;padding:12px 10px;border-right:1px solid var(--wln);font-size:12px;color:var(--wmut)}
+.fsd span{padding:5px 8px;border-radius:calc(var(--r)*.35)}
+.fsd span.on{background:color-mix(in srgb,var(--wacc) 22%,transparent);color:var(--wink)}
+.fsg{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:16px 10px;padding:18px 16px;align-content:start}
+.fo{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fo i{width:54px;height:40px;margin-top:6px;border-radius:5px;background:color-mix(in srgb,var(--wacc) 70%,var(--wbg));position:relative}
+.fo i::before{content:'';position:absolute;left:0;top:-6px;width:22px;height:10px;border-radius:4px 4px 0 0;background:inherit}
+.tx{display:flex;flex-direction:column;gap:10px;padding:16px}
+.tx i{display:block;height:7px;border-radius:4px;background:color-mix(in srgb,var(--wink) 22%,transparent)}
+.f-cosmic.act{box-shadow:0 0 0 3px var(--acc),0 20px 44px #0008}
+.f-cadre{border-radius:calc(var(--r)*.8)}
+.f-cadre .kh{display:none}
+.f-cadre.act{box-shadow:0 0 0 1px color-mix(in srgb,var(--wink) 45%,transparent),0 20px 44px #0008}
+.d3{display:flex;gap:6px;padding:2px 8px 10px}
+.d3 i{width:10px;height:10px;border-radius:50%;background:color-mix(in srgb,var(--wink) 25%,transparent)}
+.act .d3 i:first-child{background:var(--wacc)}
+.sdt{display:block;font:600 14px var(--fb);color:var(--wink);padding:0 8px 8px}
+.f-verre{background:color-mix(in srgb,var(--wbg) 70%,transparent);backdrop-filter:blur(18px)}
+.f-verre .kh{background:transparent;font:400 17px var(--fd)}
+.f-verre.act::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:conic-gradient(from 210deg,#9fe3ff,#c9b2ff,#ffb7cf,#ffe3a3,#aef5cf,#9fe3ff);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;z-index:2}
+.f-module{border-radius:4px}
+.f-module .kh{background:transparent;font:500 11.5px var(--fl);gap:14px}
+.f-module.act .kh{box-shadow:inset 0 2px 0 var(--acc)}
+.cdn{color:var(--wmut)}
+.f-etat .kh{background:var(--st);color:#fff;border:0}
+.f-etat:not(.act) .kh{background:color-mix(in srgb,var(--st) 40%,var(--wbg));opacity:1}
+.f-etat .bt i{background:#ffffff45}
+.f-etat.act .bt i.x{background:#fff}
+.f-etat.act{box-shadow:0 0 0 2px var(--st),0 20px 44px #0008}
+.stc{font:600 10.5px var(--fl);padding:3px 9px;border-radius:99px;background:#ffffff30}
+.glow{position:absolute;inset:0;z-index:8;pointer-events:none;box-shadow:inset 0 0 0 3px var(--stc),inset 0 0 70px color-mix(in srgb,var(--stc) 60%,transparent)}
+.inkk{position:absolute;inset:0;z-index:3;pointer-events:none;background:radial-gradient(circle at 50% 0,#E5302A88,#E5302A33 40%,transparent 70%)}
+.wg{position:relative;width:128px;height:128px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-size:11px;line-height:1.3;color:var(--ink);border-radius:var(--r);flex:none}
+.wg .lb{font:500 10px var(--fl);color:var(--mut)}
+.wg .bg{font:var(--dw) 36px/1 var(--fd);letter-spacing:-.02em;white-space:nowrap}
+.wg .ev{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wg .ev b{font-family:var(--fl);font-weight:600;margin-right:4px}
+.wg .rb{display:flex;gap:3px;align-items:flex-end;height:22px}
+.wg .rb i{flex:1;background:var(--acc);border-radius:2px;opacity:.85}
+.wg .mt{height:5px;border-radius:5px;background:color-mix(in srgb,currentColor 18%,transparent)}
+.wg .mt i{display:block;height:100%;border-radius:5px;background:var(--acc)}
+.wg.card{background:var(--sf)}
+.wg.card.inv{background:var(--sf2);color:var(--ink2)}
+.wg.card.inv .lb{color:color-mix(in srgb,var(--ink2) 60%,transparent)}
+.wg.glass{background:linear-gradient(160deg,#ffffff1f,#ffffff08);backdrop-filter:blur(16px)}
+.wg.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;background:conic-gradient(from 210deg,#9fe3ff,#c9b2ff,#ffb7cf,#ffe3a3,#aef5cf,#9fe3ff);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.wg.module{background:var(--sf);border:1px solid var(--ln)}
+.wg.module .lb{margin:-12px -12px 0;padding:8px 12px;border-bottom:1px solid var(--ln);color:var(--ink)}
+.wg.module.inv{background:var(--sf2);color:var(--ink2)}
+.wg.flat,.wg.embed{text-shadow:var(--sh);padding:4px}
+.wg.flat .lb,.wg.embed .lb{color:var(--ink);opacity:.8}
+.wg.c22{width:176px;height:176px}
+.wg.c22 .bg{font-size:48px}
+.ap{display:flex;flex-direction:column;align-items:center;gap:5px;font:500 11px var(--fb);color:var(--ink);text-shadow:var(--sh);text-align:center;white-space:nowrap}
+.ap.tx{font:700 13px/1.2 var(--fd);white-space:normal;padding:8px 2px;letter-spacing:-.01em}
+.tl{width:50px;height:50px;border-radius:calc(var(--r)*.7);display:grid;place-items:center;color:var(--ink);flex:none}
+.tl svg{width:26px;height:26px}
+.tl.dots{border-radius:50%;background:color-mix(in srgb,var(--g) 78%,transparent)}
+.tl.line{background:color-mix(in srgb,var(--g) 45%,transparent);backdrop-filter:blur(8px);border:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+.tl.tile{background:var(--sf2);color:var(--ink2)}
+.tl.tile.a{background:var(--acc);color:var(--onacc)}
+.tl.color{background:var(--h);color:#fff}
+.ag{display:grid;gap:18px 4px}
+.srch{height:42px;border-radius:99px;display:flex;align-items:center;padding:0 18px;font:500 13px var(--fb);color:var(--mut);background:color-mix(in srgb,var(--ink) 10%,transparent);border:1px solid color-mix(in srgb,var(--ink) 14%,transparent)}
+.srch.on{color:var(--ink);font-size:17px}
+.caret{width:2px;height:20px;background:var(--acc);margin-left:2px}
+.card{background:var(--sf);backdrop-filter:blur(16px);border-radius:calc(var(--r) + 6px);padding:16px;border:1px solid color-mix(in srgb,var(--ink) 10%,transparent);color:var(--ink)}
+.li{display:flex;align-items:center;gap:12px;min-height:40px;font-size:13px}
+.li .tl{width:32px;height:32px}
+.li .tl svg{width:18px;height:18px}
+.li>span:not(.av):not(.tl):not(.tg){display:flex;flex-direction:column;flex:1}
+.li small{font-size:11px;color:var(--mut)}
+.sd{width:10px;height:10px;border-radius:50%;flex:none}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--onacc);font:700 12px var(--fb);flex:none}
+.lb2{font:600 11px var(--fl);color:var(--mut);margin:14px 0 8px}
+.lb2:first-child{margin-top:0}
+.cd{padding:10px 12px;border-radius:calc(var(--r)*.6);background:color-mix(in srgb,var(--ink) 8%,transparent);border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);display:flex;flex-direction:column;font-size:12.5px}
+.cd small{font-size:10.5px;color:var(--mut)}
+.op{display:flex;justify-content:center;gap:4px;margin:6px 0}
+.op span{font:600 10px var(--fl);padding:3px 10px;border-radius:99px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);color:var(--mut)}
+.op span.on{background:var(--ink);color:var(--wbg,var(--g));border-color:var(--ink)}
+.add{font:500 12px var(--fl);color:var(--acc);margin-top:8px}
+.rw{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:32px;font-size:12px;border-bottom:1px solid color-mix(in srgb,var(--ink) 10%,transparent)}
+.rw span{color:var(--mut)}
+.rw b{font-weight:600;text-align:right}
+.tg{width:34px;height:20px;border-radius:20px;background:color-mix(in srgb,var(--ink) 22%,transparent);position:relative;flex:none}
+.tg::after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--ink)}
+.tg.on{background:var(--acc)}
+.tg.on::after{left:17px;background:var(--onacc)}
+.pill{font:600 11px var(--fb);padding:6px 12px;border-radius:99px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);color:var(--ink);white-space:nowrap}
+.pill.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.btn{height:40px;border-radius:calc(var(--r)*.6);background:var(--acc);color:var(--onacc);display:grid;place-items:center;font:700 13px var(--fb);margin-top:12px}
+.ix{list-style:none;margin:0;padding:0}
+.ix li{font:700 44px/1.18 var(--fd);letter-spacing:-.025em;opacity:.92;color:var(--ink)}
+.ix li.on{color:var(--acc);opacity:1}
+.ix small{display:block;font:500 13px var(--fl);letter-spacing:0;color:var(--ink);opacity:.75;margin:-2px 0 6px}
+.grd{position:absolute;inset:44px 24px 96px;background-image:linear-gradient(color-mix(in srgb,var(--ink) 14%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--ink) 14%,transparent) 1px,transparent 1px);background-size:96px 96px;border:1px solid color-mix(in srgb,var(--ink) 14%,transparent)}
+.pd{display:flex;justify-content:center;gap:6px}
+.pd i{width:6px;height:6px;border-radius:50%;background:var(--ink);opacity:.35}
+.pd i.on{opacity:1;width:16px;border-radius:4px}
+.ed{display:grid;grid-template-columns:190px minmax(0,1fr) 270px;grid-template-rows:minmax(0,1fr) 96px;height:100%}
+.ed>div{padding:14px;min-height:0;overflow:hidden}
+.ed .el{border-right:1px solid var(--wln)}
+.ed .ep{border-left:1px solid var(--wln)}
+.ed .ef{grid-column:1/-1;border-top:1px solid var(--wln);padding:10px 16px}
+.fr{position:relative;height:56px}
+.fr .h{position:absolute;top:0;font:500 10px var(--fl);color:var(--wmut);transform:translateX(-50%)}
+.fr .bn{position:absolute;top:18px;height:32px;border-radius:6px;padding:6px 8px;font:600 11px var(--fb);background:color-mix(in srgb,var(--wink) 10%,transparent);white-space:nowrap;overflow:hidden}
+.fr .now{position:absolute;top:14px;bottom:0;width:2px;background:var(--wink)}
+.ed .dw{border-radius:8px}
+
+/* motion demos */
+@keyframes pxm{0%,28%{transform:translate(0,0)}46%,78%{transform:var(--to)}96%,100%{transform:translate(0,0)}}
+@keyframes on1{0%,36%{opacity:1}37%,86%{opacity:.3}87%,100%{opacity:1}}
+@keyframes on2{0%,36%{opacity:.3}37%,86%{opacity:1}87%,100%{opacity:.3}}
+@keyframes mst{0%,28%{opacity:0}37%{opacity:.7}48%,78%{opacity:0}87%{opacity:.7}96%,100%{opacity:0}}
+@keyframes spr{0%,18%{transform:scale(.5);opacity:0}32%{transform:scale(1.05);opacity:1}42%{transform:scale(.985)}50%,82%{transform:scale(1);opacity:1}94%,100%{transform:scale(.92);opacity:0}}
+@keyframes gen{0%,16%{transform:translateY(64px) scale(.1);opacity:0}38%,80%{transform:none;opacity:1}96%,100%{transform:translateY(64px) scale(.1);opacity:0}}
+@keyframes apr{0%,14%{opacity:0;transform:translateY(12px) scale(.97)}36%,82%{opacity:1;transform:none}96%,100%{opacity:0}}
+@keyframes dotw{0%,100%{transform:scale(.35);opacity:.2}20%{transform:scale(1);opacity:1}45%{transform:scale(.35);opacity:.2}}
+@keyframes lat{0%,40%{opacity:0}48%,84%{opacity:1}92%,100%{opacity:0}}
+@keyframes fad{0%,30%{opacity:0}34%,80%{opacity:1}84%,100%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blg{0%,26%{opacity:1}38%,100%{opacity:0}}
+@keyframes bly{0%,30%{opacity:0;transform:translateY(80px)}48%,90%{opacity:1;transform:none}100%{opacity:0}}
+@keyframes bfd{0%,64%{opacity:0}74%,90%{opacity:1}100%{opacity:0}}
+.px{position:absolute;inset:0;overflow:hidden;background:#24423A}
+.pz{position:absolute;inset:0;transform:scale(1.06)}
+.pl{position:absolute;left:-15%;top:0;width:130%;height:100%;animation:pxm 5s cubic-bezier(.3,.7,.2,1) infinite}
+.px.v .pl{left:0;top:-15%;width:100%;height:130%}
+.l1{--to:translateX(-10px)}.l2{--to:translateX(-26px)}.l3{--to:translateX(-62px)}
+.px.v .l1{--to:translateY(-10px)}.px.v .l2{--to:translateY(-26px)}.px.v .l3{--to:translateY(-62px)}
+.mist{position:absolute;inset:0;background:linear-gradient(180deg,transparent 25%,#DDE4FFb0 58%,transparent 92%);opacity:0;animation:mst 5s infinite}
+.pw2{position:absolute;top:0;left:0;width:200%;height:100%;display:flex;animation:pxm 5s cubic-bezier(.3,.7,.2,1) infinite;--to:translateX(-50%)}
+.px.v .pw2{width:100%;height:200%;flex-direction:column;--to:translateY(-50%)}
+.wsp{flex:1;position:relative}
+.wsp i{position:absolute;background:#111A17;border-radius:6px;border-top:9px solid #1E2D28;box-shadow:0 0 0 1px #2A3B35,0 8px 16px #0006}
+.pxi{position:absolute;right:10px;top:10px;display:flex;gap:5px;z-index:3}
+.px.v .pxi{flex-direction:column}
+.pxi i{width:7px;height:7px;border-radius:50%;background:#EAF2EE}
+.pxi i:first-child{animation:on1 5s infinite}
+.pxi i:last-child{animation:on2 5s infinite}
+.mob{position:absolute;inset:0;background:linear-gradient(#3E6A5F,#142420)}
+.mw{position:absolute;left:27%;top:16%;width:46%;height:58%;background:#111A17;border-radius:8px;border-top:12px solid #1E2D28;box-shadow:0 0 0 1px #2A3B35,0 12px 24px #0008}
+.mdk{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:6px;padding:5px;border-radius:10px;background:#0E151399}
+.mdk i{width:18px;height:18px;border-radius:5px;background:#EAF2EE44}
+.mdk i.a{background:#FF7A59}
+.m1 .mw{animation:spr 2.8s infinite}
+.m2 .mw{transform-origin:50% 140%;animation:gen 3.2s cubic-bezier(.3,.7,.2,1) infinite}
+.m3 .mw{animation:apr 3.4s ease-out infinite}
+.m4 .mw{animation:lat 3.4s infinite}
+.m5 .mw{animation:fad 2.6s steps(1,end) infinite;animation-timing-function:linear}
+.dg{position:absolute;left:27%;top:16%;width:46%;height:58%;display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-content:center}
+.dg i{aspect-ratio:1;border-radius:50%;background:#EAF2EE;animation:dotw 3.4s ease-in-out infinite}
+.lab{position:absolute;left:10px;bottom:8px;z-index:3;font:600 11px Inter,sans-serif;color:#EDEDEA;background:#0009;padding:2px 8px;border-radius:99px}
+.spin{animation:spin 1.2s linear infinite}
+.blg{animation:blg 7s infinite}
+.b1{animation:bly 7s cubic-bezier(.3,.7,.2,1) infinite}
+.b2{animation:bly 7s cubic-bezier(.3,.7,.2,1) .25s infinite}
+.b3{animation:bly 7s cubic-bezier(.3,.7,.2,1) .5s infinite}
+.bfd{animation:bfd 7s infinite}
+@media(prefers-reduced-motion:reduce){.mo *,.dk *{animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="band top">
+<div class="wrap">
+<div class="toprow">
+<div>
+<h1>Le bureau PHASMA, dans les cinq styles d’Android</h1>
+<p class="lede">La même démarche que pour l’app : chaque option porte un numéro, appuie sur Oui, Bof ou Non, et ta réponse se compose toute seule en bas de page. Le sélecteur collé en haut redessine toutes les maquettes dans le style de ton choix. Rien ne sera codé dans PHASMA Linux avant ta réponse.</p>
+<div class="reco"><b>Mon conseil pour commencer :</b> D2 Strates par défaut, comme sur Android, avec BA1, FE1 et FE5, CU1, LA2, WD1, SS1 et SS2, PX1 et VR2. Tout cela passe par les réglages de COSMIC ou par des surfaces que PHASMA dessine déjà, sans toucher au code de COSMIC.</div>
+</div>
+<div class="keys">
+<span><b>BU</b> les styles sur le bureau</span>
+<span><b>BA</b> barre et dock</span>
+<span><b>FE</b> fenêtres</span>
+<span><b>CU</b> curseurs</span>
+<span><b>LA</b> lanceur d’apps</span>
+<span><b>WD</b> place des widgets</span>
+<span><b>SS</b> Screen States</span>
+<span><b>PX</b> parallax des espaces</span>
+<span><b>MB</b> animations</span>
+<span><b>VR</b> verrouillage et démarrage</span>
+<span class="wide"><b>Repris d’Android sans revoter :</b> les cinq styles restent au choix (D1 à D4, D5 en option), typos TY1 à TY5, icônes IC1 et IC2 (IC3 à IC5 en option), styles de widgets WS1 à WS5, animations MO1 à MO5, changements d’état TR1 à TR4. Un Screen State peut imposer son style. LO1, LO3, LO4 et DO3 restent écartés.</span>
+</div>
+</div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#styles">Styles</a><a href="#barre">Barre et dock</a><a href="#fenetres">Fenêtres</a><a href="#curseurs">Curseurs</a><a href="#lanceur">Lanceur</a><a href="#widgets">Widgets</a><a href="#etats">Screen States</a><a href="#verrou">Verrouillage</a><a href="#parallax">Parallax</a><a href="#motion">Animations</a><a href="#logos">Logos</a><a href="#faisable">Faisabilité</a><a href="#veille">Veille</a><a href="#sources">Sources</a><a href="#reponse">Ma réponse</a>
+</nav>
+
+<div class="dsw" role="group" aria-label="Style des maquettes"><span>Voir le bureau en :</span></div>
+
+<section class="band sec" id="styles">
+<div class="wrap">
+<div class="hero" id="hero"></div>
+<p class="small">Maquettes dessinées à la main en HTML, à 960 × 600 : la moitié d’un écran 1920 × 1200, la taille de ton portable à 150 %. Météo, agenda, F1 et fichiers sont des exemples inventés. Rien n’a encore été vu sur un vrai bureau COSMIC. Le logo de la barre est LO6 en attendant ton choix.</p>
+<div class="rail" id="bu"></div>
+</div>
+</section>
+
+<section class="band sec" id="barre">
+<div class="wrap">
+<div class="sechead"><h2>Barre et dock</h2><p>Où vivent l’heure, l’état en cours et les apps. COSMIC sait déjà placer, détacher, cacher et mettre en îlot sa barre et son dock : PHASMA les règle et y ajoute la pastille d’état.</p></div>
+<div class="gd" id="baGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="fenetres">
+<div class="wrap">
+<div class="sechead"><h2>Fenêtres</h2><p>Une fenêtre active devant, une inactive derrière. Le point qui compte : ce que PHASMA peut changer sur les fenêtres de toutes les apps (couleurs, arrondi, ombre, liseré, verre de COSMIC) et ce qu’il ne peut dessiner que dans ses propres apps.</p></div>
+<div class="gd" id="feGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="curseurs">
+<div class="wrap">
+<div class="sechead"><h2>Curseurs</h2><p>Un thème de curseurs livré dans l’image, avec les formes de base : normal, lien, texte, attente. La taille suit l’échelle de l’écran. Changer de curseur quand l’état change est à vérifier : certaines apps ne relisent le thème qu’à leur lancement.</p></div>
+<div class="grid" id="cuGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="lanceur">
+<div class="wrap">
+<div class="sechead"><h2>Lanceur d’apps</h2><p>Ce qui s’ouvre avec la touche Super. Le lanceur de PHASMA remplacerait celui de COSMIC dans l’image, comme l’accueil remplace déjà les icônes du bureau (Q-04).</p></div>
+<div class="gd" id="laGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="widgets">
+<div class="wrap">
+<div class="sechead"><h2>Place des widgets</h2><p>Les styles WS1 à WS5 sont déjà retenus ; ici, il s’agit de l’endroit où les widgets vivent sur un écran d’ordinateur, souvent couvert de fenêtres.</p></div>
+<div class="gd" id="wdGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="etats">
+<div class="wrap">
+<div class="sechead"><h2>Screen States sur le bureau</h2><p>Comment on voit l’état en cours, comment on apprend qu’il change, et où on le règle. Les états restent au même format JSON qu’Android.</p></div>
+<div class="gd" id="ssGrid"></div>
+<h3 style="margin-top:34px">Déjà décidé : un état peut imposer son style</h3>
+<p class="small" style="max-width:70ch">Exemple avec trois états. Sans style imposé, un état garde celui que l’utilisateur a choisi.</p>
+<div class="scrow" id="imp"></div>
+</div>
+</section>
+
+<section class="band sec" id="verrou">
+<div class="wrap">
+<div class="sechead"><h2>Verrouillage, veille et démarrage</h2><p>Les écrans où le fond est seul : on peut y montrer la profondeur sans rien qui gêne.</p></div>
+<div class="gd" id="vrGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="parallax">
+<div class="wrap">
+<div class="sechead"><h2>Parallax au changement d’espace</h2><p>Ta consigne : le fond légèrement agrandi, et au changement d’espace de travail, les couches glissent dans le même sens à des vitesses différentes. Le fond écoute l’espace actif de COSMIC et suit la durée de son animation. Le parallax à la souris reste en plus.</p></div>
+<div class="grid" id="pxGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="motion">
+<div class="wrap">
+<div class="sechead"><h2>Animations</h2><p>PHASMA anime ce qu’il dessine : lanceur, widgets, annonces d’état, et le dock s’il devient le nôtre. Les fenêtres des autres apps sont animées par le compositeur de COSMIC ; System76 prévoit ses animations pour Epoch 3, et les régler nous-mêmes voudrait dire modifier COSMIC. Toutes suivent « Réduire les animations ».</p></div>
+<div class="grid" id="mbGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="logos" style="background:#121416">
+<div class="wrap">
+<div class="sechead"><h2>Logos sur le bureau</h2><p>Les cinq pistes du deuxième tour d’Android (LO6 à LO10), vues là où le bureau les montre : écran de démarrage, barre en 16 px, icône d’app. C’est le même vote : si tu as déjà répondu sur la page Android, tes réponses valent ici.</p></div>
+<div class="grid" id="loGrid"></div>
+</div>
+</section>
+
+<section class="band sec" id="faisable">
+<div class="wrap">
+<div class="sechead"><h2>Ce que PHASMA peut changer, et comment</h2><p>Chaque option porte une ou plusieurs de ces étiquettes.</p></div>
+<div class="feas">
+<div><h3><i style="background:#5FBF8A"></i>Réglages de COSMIC</h3><ul><li>Couleur d’accent, fond des apps, clair ou sombre, contraste.</li><li>Arrondi en trois niveaux, ombres des fenêtres (janvier 2026), verre dépoli (COSMIC 1.3, juillet 2026).</li><li>Liseré de la fenêtre active, espaces entre fenêtres en mosaïque, densité.</li><li>Barre et dock : bord, îlot, masquage automatique, taille.</li><li>Un Screen State peut écrire ces réglages et les remettre en partant.</li></ul></div>
+<div><h3><i style="background:#E0B04A"></i>Surfaces PHASMA</h3><ul><li>Ce qui existe déjà : fond en couches, accueil et pages, widgets, moteur d’états.</li><li>À ajouter : lanceur, pastille et annonces d’état, colonne ou tableau de widgets, veille.</li><li>Thème de curseurs et écran de démarrage (Plymouth), livrés dans l’image.</li><li>Nos propres apps (réglages, éditeur d’états) peuvent avoir leur cadre à elles.</li></ul></div>
+<div><h3><i style="background:#E5302A"></i>Modifier COSMIC</h3><ul><li>Animations d’ouverture et de fermeture des fenêtres des autres apps.</li><li>Barres de titre dessinées autrement que par le thème, liseré irisé.</li><li>Mise en page de l’écran de connexion et de verrouillage (cosmic-greeter).</li><li>VISION.md met aujourd’hui curseurs et décorations de fenêtres hors périmètre : si tu retiens CU, FE2 ou FE4, je l’écris dans QUESTIONS et on rouvre ce point.</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band sec" id="veille">
+<div class="wrap">
+<div class="sechead"><h2>Ce que la veille change pour le bureau</h2><p>Recherches du 3 décembre 2026. Les sources sont juste en dessous.</p></div>
+<ul class="find">
+<li><b>COSMIC fait déjà le verre et les coins</b>Ombres et trois niveaux d’arrondi en janvier 2026, verre dépoli en option depuis COSMIC 1.3 en juillet. PHASMA n’a pas à les refaire : un style règle ces options, un état peut les changer.</li>
+<li><b>Les animations de fenêtres attendront</b>System76 les range dans Epoch 3, sans date. D’ici là, PHASMA anime ce qu’il dessine, et les fenêtres suivent COSMIC.</li>
+<li><b>Le verre divise sur Mac</b>macOS 26 a mis les widgets sur le bureau, en verre, et rendu la barre des menus transparente ; macOS 27 ajoute un réglage de transparence. Chez nous : un curseur de transparence et un repli opaque partout.</li>
+<li><b>Un style, c’est un fichier de jetons</b>KDE Plasma 6.7 lance Union, des thèmes écrits en CSS à partir d’un système de design. PHASMA peut garder un seul fichier de jetons par style, lu par Android et par Linux.</li>
+<li><b>Le bureau qui défile plaît</b>niri range les fenêtres sur une bande sans fin, et les shells Quickshell (Caelestia, Noctalia) colorent tout d’après le fond. Le glissement par couches donne cette sensation sans changer de compositeur.</li>
+<li><b>Le parallax seul ne distingue plus</b>Wallpaper Engine a son effet de profondeur à la souris. Ce qui reste à PHASMA : les widgets entre les couches et les états qui changent tout l’écran.</li>
+<li><b>Tout en bas, au centre</b>L’Android de bureau de Google (fuite de janvier 2026) et Windows 11 rangent tout dans une barre basse ; Windows rend son menu Démarrer modulable en 2026. BA2 et LA4 parlent à ces habitudes.</li>
+<li><b>Nothing n’a pas de bureau</b>Nothing OS 5 (août 2026) ajoute surtout une deuxième apparence d’accueil, au choix. Rien à reprendre côté PC, mais c’est ton idée de styles au choix.</li>
+</ul>
+</div>
+</section>
+
+<section class="band sec" id="sources">
+<div class="wrap">
+<div class="sechead"><h2>Sources</h2><p>Ce que j’en ai tiré, sans reprendre de ressource, de police ni de nom d’un autre éditeur.</p></div>
+<ul class="src">
+<li><a href="https://system76.com/blog/post/cosmic-epoch-2-and-3-roadmap">System76, feuille de route COSMIC Epoch 2 et 3</a> : verre, rendu Vulkan, animations en Epoch 3, couleurs tirées du fond.</li>
+<li><a href="https://phoronix.com/news/COSMIC-Epoch-1.3">Phoronix, COSMIC Epoch 1.3</a> : le verre dépoli, réglable et désactivable.</li>
+<li><a href="https://linuxiac.com/cosmic-desktop-adds-rounded-corners-and-window-shadows/">Linuxiac, coins arrondis et ombres dans COSMIC</a> : carré, légèrement arrondi, arrondi.</li>
+<li><a href="https://system76.com/blog/post/customizing-cosmic-theming-and-applications">System76, personnaliser COSMIC</a> : accent, palettes, densité, liseré actif.</li>
+<li><a href="https://itsfoss.com/news/pop-os-26-04-release/">It’s FOSS, Pop!_OS 26.04</a> : ce que COSMIC livre aujourd’hui.</li>
+<li><a href="https://kde.org/announcements/plasma/6/6.7.0/">KDE Plasma 6.7</a> et <a href="https://planet.kde.org/arjen-hiemstra-2026-05-04-union-spring-2026-update/">Union, point de printemps</a> : thèmes en CSS, système de design Ocean.</li>
+<li><a href="https://release.gnome.org/50/">GNOME 50</a> : option « Réduire les animations ».</li>
+<li><a href="https://sixcolors.com/post/2025/09/macos-26-tahoe-review-power-under-glass/">Six Colors, test de macOS 26</a> et <a href="https://9to5mac.com/2026/06/08/apple-announces-macos-golden-gate-27/">9to5Mac, macOS 27</a> : widgets sur le bureau, barre transparente, réglage de transparence.</li>
+<li><a href="https://wiki.archlinux.org/title/Niri">Arch Wiki, niri</a> : bureau à défilement horizontal.</li>
+<li><a href="https://docs.wallpaperengine.io/en/scene/parallax/depthparallax.html">Wallpaper Engine, Depth Parallax</a> : profondeur calculée, parallax à la souris.</li>
+<li><a href="https://www.engadget.com/computing/our-first-look-at-googles-android-for-pc-interface-leaks-in-a-bug-report-133006008.html">Engadget, Android pour PC</a> et <a href="https://www.windowscentral.com/microsoft/windows-11/windows-11-2026-update-26h2-changes-for-start-menu-taskbar-and-search">Windows Central, Windows 11 26H2</a> : barre basse, menu modulable.</li>
+<li><a href="https://androidauthority.com/nothing-os-5-0-3702682">Android Authority, Nothing OS 5</a> : une deuxième apparence d’accueil.</li>
+<li><a href="https://blogs.kde.org/2024/10/09/cursor-size-problems-in-wayland-explained/">KDE, taille du curseur sous Wayland</a> : pourquoi la taille suit l’échelle.</li>
+<li><a href="https://wiki.hypr.land/Configuring/Advanced-and-Cool/Animations/">Wiki Hyprland, animations</a> : styles de fenêtres et d’espaces, courbes.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="reponse">
+<div class="wrap">
+<div class="sechead"><h2>Ma réponse</h2><p>Elle se remplit avec tes Oui, Bof et Non, et reste dans ce navigateur si tu reviens plus tard. Ajoute ce que tu veux en remarque, copie, puis colle-la dans le fil.</p></div>
+<div class="ans">
+<div><label for="note" class="small">Remarques (facultatif)</label><textarea id="note" placeholder="Par exemple : BA3 mais avec la barre de D4, FE5 seulement pour la F1…"></textarea></div>
+<div><label for="out" class="small">Réponse à copier</label><textarea id="out" readonly></textarea><button class="btnp" id="copy" type="button">Copier ma réponse</button> <span class="small" id="copied" role="status"></span></div>
+</div>
+</div>
+</section>
+<a class="float" href="#reponse" id="float" hidden>Voir ma réponse</a>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+let uid=0;
+const DIRS={
+d1:{n:'Matrice 2',g:'#000000',ink:'#F4F4F4',mut:'#8E8E8E',acc:'#E5302A',onacc:'#FFFFFF',sf:'#161616',sf2:'#F4F4F4',ink2:'#0A0A0A',ln:'#2B2B2B',fd:"'Doto',monospace",fb:"'Inter',sans-serif",fl:"'Space Mono',monospace",r:24,dw:800,cs:84,ic:'dots',ws:'card',sh:'none',
+ sky:['#2C2C2C','#090909'],far:'#3A3A3A',mid:'#1E1E1E',fore:'#050505',sun:'#E5302A',dots:1,
+ bar:'solid',ba:'top',fe:'cosmic',cu:'dots',wbg:'#0B0B0B',wink:'#F4F4F4',wmut:'#8E8E8E',wln:'#2B2B2B',whd:'#000000',
+ dk:'Barre noire pleine en Space Mono, horloge à points posée sur le fond, dock noir aux icônes en pointillés, fenêtres noires à filet fin dont seule la croix est rouge, curseur à points.'},
+d2:{n:'Strates',g:'#0E1513',ink:'#EAF2EE',mut:'#93AAA0',acc:'#FF7A59',onacc:'#111111',sf:'rgba(12,20,17,.74)',sf2:'#EAF2EE',ink2:'#0E1513',ln:'#2A3B35',fd:"'Unbounded',sans-serif",fb:"'Inter',sans-serif",fl:"'Inter',sans-serif",r:18,dw:600,cs:64,ic:'line',ws:'embed',sh:'0 1px 6px rgba(0,0,0,.55)',
+ sky:['#3E6A5F','#142420'],far:'#2C4A42',mid:'#1A2C27',fore:'#08100D',sun:'#FFB59E',contour:1,
+ bar:'clear',ba:'top',fe:'cadre',cu:'crete',wbg:'#111A17',wink:'#EAF2EE',wmut:'#93AAA0',wln:'#2A3B35',whd:'#16221E',
+ dk:'Barre transparente, horloge et widgets glissés entre les couches, courbes de niveau, fenêtres sans barre de titre posées comme des cartes, curseur coupé par une crête.'},
+d3:{n:'Spectre',g:'#090B12',ink:'#EEF0FF',mut:'#9AA1BD',acc:'#9FE3FF',onacc:'#0A0B12',sf:'rgba(255,255,255,.10)',sf2:'rgba(255,255,255,.16)',ink2:'#EEF0FF',ln:'#2A3045',fd:"'Instrument Serif',serif",fb:"'Inter',sans-serif",fl:"'Inter',sans-serif",r:26,dw:400,cs:104,ic:'line',ws:'glass',sh:'0 1px 8px rgba(0,0,0,.5)',
+ sky:['#1F2E52','#070912'],far:'#283860',mid:'#18223D',fore:'#04060C',sun:'#E8ECFF',mist:1,
+ bar:'glass',ba:'island',fe:'verre',cu:'ring',wbg:'rgba(16,20,34,.80)',wink:'#EEF0FF',wmut:'#9AA1BD',wln:'rgba(255,255,255,.14)',whd:'rgba(255,255,255,.05)',
+ dk:'Un îlot de verre au lieu d’une barre, dock et fenêtres en verre dépoli, brume entre les couches, titres en Instrument Serif, curseur point et anneau.'},
+d4:{n:'Instrument',g:'#E6E4DF',ink:'#141414',mut:'#5C5B57',acc:'#FF5A1F',onacc:'#111111',sf:'#F4F3F0',sf2:'#141414',ink2:'#F4F3F0',ln:'#CBC8C1',fd:"'Geist',sans-serif",fb:"'Geist',sans-serif",fl:"'Geist Mono',monospace",r:10,dw:700,cs:84,ic:'tile',ws:'module',sh:'0 0 6px rgba(230,228,223,.9)',
+ sky:['#DAD7D0','#C4BFB5'],far:'#B3AEA4',mid:'#9C978D',fore:'#55524C',sun:'#FF5A1F',
+ bar:'module',ba:'top',fe:'module',cu:'reticule',wbg:'#F4F3F0',wink:'#141414',wmut:'#5C5B57',wln:'#CBC8C1',whd:'#ECEAE5',
+ dk:'Bureau clair gris chaud, barre en modules séparés par des filets, fenêtres à en-tête d’instrument et coins presque droits, orange signal, curseur réticule.'},
+d5:{n:'Index',g:'#1238FF',ink:'#FFFFFF',mut:'#C7D0FF',acc:'#FFFFFF',onacc:'#1238FF',sf:'rgba(0,0,20,.22)',sf2:'#FFFFFF',ink2:'#1238FF',ln:'#5872FF',fd:"'Inter Tight',sans-serif",fb:"'Inter Tight',sans-serif",fl:"'Inter Tight',sans-serif",r:14,dw:800,cs:88,ic:'text',ws:'flat',sh:'none',
+ sky:['#2A4DFF','#0B22B5'],far:'#1E40EE',mid:'#1733CC',fore:'#0A1A8A',sun:'#FFFFFF',
+ bar:'color',ba:'bottom',fe:'etat',cu:'nette',wacc:'#1238FF',wbg:'#FFFFFF',wink:'#0B1A8A',wmut:'#5B6BC4',wln:'#D5DBFF',whd:'#FFFFFF',
+ dk:'La couleur de l’état sur tout l’écran, une barre basse en mots, pas d’icônes, fenêtres blanches à en-tête de la couleur de l’état, curseur net.'}};
+const DK=Object.keys(DIRS);
+DK.forEach((k,i)=>{DIRS[k].id=k;DIRS[k].i=i+1});
+const G={
+tel:'<path d="M5 4h3.5l1.6 4-2.2 1.4a11 11 0 0 0 6.7 6.7l1.4-2.2 4 1.6V19a1.5 1.5 0 0 1-1.5 1.5A16.5 16.5 0 0 1 3.5 5.5 1.5 1.5 0 0 1 5 4z"/>',
+msg:'<path d="M4 5.5h16v10.5H10l-4.5 3.5V16H4z"/>',
+cam:'<path d="M3.5 8h4l1.7-2.5h5.6L16.5 8h4v11h-17z"/><circle cx="12" cy="13.2" r="3.4"/>',
+map:'<path d="M12 21s-6.5-6.4-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.6 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>',
+mus:'<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>',
+set:'<path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/>',
+mail:'<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="M4 6.5l8 6 8-6"/>',
+cal:'<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+web:'<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>',
+pho:'<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5"/><circle cx="15.5" cy="9" r="1.4"/>',
+clk:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+calc:'<rect x="5" y="3.5" width="14" height="17" rx="1.5"/><path d="M8 7.5h8M8.5 12h1M11.5 12h1M14.5 12h1M8.5 16h1M11.5 16h1M14.5 16h1"/>',
+fil:'<path d="M3.5 6.5h6l2 2h9v10h-17z"/>',
+trm:'<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M7 10l3 2.5L7 15M12 15h5"/>',
+cod:'<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>',
+wifi:'<path d="M4 9.5a12 12 0 0 1 16 0M7 13a7.5 7.5 0 0 1 10 0M10 16.5a3 3 0 0 1 4 0"/>',
+vol:'<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/>'};
+const APPS={fil:['Fichiers','#3B82C4'],web:['Navigateur','#1497BD'],trm:['Terminal','#2B2F36'],cod:['Éditeur','#6A55E0'],mail:['Mail','#2C7BE5'],cal:['Agenda','#D9412F'],mus:['Musique','#F0436A'],set:['Réglages','#5B6270'],msg:['Messages','#2F6BFF'],pho:['Galerie','#9B4DEB'],map:['Plans','#E8962A'],clk:['Horloge','#2B2F36'],calc:['Calculatrice','#3D434D'],cam:['Caméra','#6B7079'],tel:['Téléphone','#1FA35C']};
+const vars=d=>`--g:${d.g};--ink:${d.ink};--mut:${d.mut};--acc:${d.acc};--onacc:${d.onacc};--sf:${d.sf};--sf2:${d.sf2};--ink2:${d.ink2};--ln:${d.ln};--fd:${d.fd};--fb:${d.fb};--fl:${d.fl};--r:${d.r}px;--dw:${d.dw};--sh:${d.sh};--wbg:${d.wbg};--wink:${d.wink};--wmut:${d.wmut};--wln:${d.wln};--whd:${d.whd};--wacc:${d.wacc||d.acc}`;
+const ico=(k,sw=1.8,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${sw}"${extra} aria-hidden="true">${G[k]}</svg>`;
+const svg=(k,ic)=>ico(k,ic==='dots'?2.3:ic==='line'?1.5:1.8,ic==='dots'?' stroke-dasharray="0 3.2"':'');
+const app=(d,k,lab=1,ic=d.ic)=>{const[n,h]=APPS[k];if(ic==='text')return `<div class="ap tx">${n}</div>`;return `<div class="ap"><span class="tl ${ic}${k==='trm'&&ic==='tile'?' a':''}" style="--h:${h}">${svg(k,ic)}</span>${lab?`<span>${n}</span>`:''}</div>`};
+const X=(st,h)=>`<div class="x" style="${st}">${h}</div>`;
+const chip=t=>`<span class="chip"><i></i>${t}</span>`;
+const W={
+ wx:()=>`<span class="lb">Lyon</span><b class="bg">6°</b><span>Pluie à 11 h</span><span class="rb">${[1,3,6,9,7,4,2,1].map(v=>`<i style="height:${3+v*2}px"></i>`).join('')}</span>`,
+ f1:()=>`<span class="lb">F1 · prochain GP</span><b class="bg">J-101</b><span>Ouverture<br>de la saison 2027</span>`,
+ ag:()=>`<span class="lb">Aujourd’hui</span><span class="ev"><b>11:00</b>Revue de code</span><span class="ev"><b>14:30</b>Appel Léa</span><span class="ev"><b>18:30</b>Course à pied</span>`,
+ st:()=>`<span class="lb">Pas</span><b class="bg">6 482</b><span class="mt"><i style="width:65%"></i></span><span>Objectif 10 000</span>`,
+ gh:()=>`<span class="lb">GitHub · phasma-linux</span><b class="bg">3 PR</b><span>1 revue en attente</span>`};
+const wg=(d,k,inv=0,ws=d.ws,cls='')=>`<div class="wg ${ws}${inv&&(ws==='card'||ws==='module')?' inv':''} ${cls}">${W[k]()}</div>`;
+
+const pine=(x,b,h,w)=>{let p='';const n=6;for(let i=0;i<n;i++){const t=b-h+i*h/(n+.4),bw=w*(.3+i*.14),bh=h/(n-1.2);p+=`M${x} ${t.toFixed(1)}L${(x+bw/2).toFixed(1)} ${(t+bh).toFixed(1)}L${(x-bw/2).toFixed(1)} ${(t+bh).toFixed(1)}Z`}return p+`M${x-3} ${(b-h*.1).toFixed(1)}h6V${b}h-6Z`};
+const KFAR='M0 330 L90 272 L170 302 L280 222 L370 282 L470 236 L560 292 L660 250 L760 302 L860 262 L960 292 V600 H0Z';
+const KMID='M0 420 C140 382 260 410 380 374 C520 332 640 394 780 362 C860 344 920 368 960 358 V600 H0Z';
+const KGND='M0 540 C200 516 420 552 620 528 C760 512 880 540 960 522 V600 H0Z';
+const KPINES=[[330,560,470,120],[384,566,320,84],[850,552,430,120],[906,558,330,90],[796,562,240,64]].map(a=>pine(...a)).join('');
+const back=(d,u)=>{let s=`<defs><linearGradient id="${u}k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.sky[0]}"/><stop offset="1" stop-color="${d.sky[1]}"/></linearGradient>`;
+ if(d.dots)s+=`<pattern id="${u}p" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1" fill="#fff"/></pattern>`;
+ if(d.mist)s+=`<linearGradient id="${u}m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DDE4FF" stop-opacity="0"/><stop offset=".5" stop-color="#DDE4FF" stop-opacity=".22"/><stop offset="1" stop-color="#DDE4FF" stop-opacity="0"/></linearGradient>`;
+ s+=`</defs><rect width="960" height="600" fill="url(#${u}k)"/>`;
+ if(d.dots)s+=`<rect width="960" height="340" fill="url(#${u}p)" opacity=".13"/>`;
+ s+=`<circle cx="532" cy="232" r="24" fill="${d.sun}" opacity=".9"/><path d="${KFAR}" fill="${d.far}"/>`;
+ if(d.contour)for(let k=1;k<6;k++)s+=`<path d="${KFAR}" transform="translate(0 ${k*16})" fill="none" stroke="${d.acc}" stroke-opacity="${(.34-k*.05).toFixed(2)}"/>`;
+ s+=`<path d="${KMID}" fill="${d.mid}"/>`;
+ if(d.contour)for(let k=1;k<7;k++)s+=`<path d="${KMID}" transform="translate(0 ${k*18})" fill="none" stroke="${d.ink}" stroke-opacity="${(.2-k*.025).toFixed(3)}"/>`;
+ if(d.mist)s+=`<rect y="250" width="960" height="230" fill="url(#${u}m)"/>`;
+ return s};
+const scene=(d,mid='')=>{const u='s'+(++uid);return `<svg class="sc" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${back(d,u)}</svg>${mid}<svg class="sc fg" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="${KPINES}${KGND}" fill="${d.fore}"/></svg>`};
+
+const LOGOS2=[
+['LO6','Horizon','Un disque qui passe derrière une crête : l’horloge derrière le sujet, réduite à deux formes.',(bg,ac,mono)=>`<circle cx="50" cy="46" r="24" fill="${mono?'currentColor':ac}"/><path d="M6 70 L26 52 L40 60 L58 40 L74 54 L94 46 V96 H6Z" fill="currentColor" stroke="${bg}" stroke-width="5" stroke-linejoin="round"/>`],
+['LO7','Fenêtre','Une tuile coupée par une crête, deux couches derrière qui se décalent. Sur le bureau, elle rappelle aussi une fenêtre.',(bg,ac,mono)=>`<rect x="34" y="8" width="56" height="56" rx="14" fill="currentColor" opacity=".28"/><rect x="24" y="18" width="56" height="56" rx="14" fill="${mono?'currentColor':ac}" opacity="${mono?.55:1}"/><rect x="14" y="28" width="58" height="58" rx="15" fill="currentColor" stroke="${bg}" stroke-width="3"/><path d="M12 70 L30 56 L42 64 L56 50 L74 62" fill="none" stroke="${bg}" stroke-width="5" stroke-linejoin="round"/>`],
+['LO8','P en courbes de niveau','La lettre P tracée par trois courbes de niveau emboîtées.',(bg,ac,mono)=>{let p='';for(let k=0;k<3;k++){const x=28+k*8,y=14+k*8,r=19-k*8;p+=`<path d="M${x} 88 V${y} H${54-k*2} a${r} ${r} 0 0 1 0 ${2*r} H${x}" opacity="${[1,.7,.45][k]}"/>`}return `<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${p}</g>${mono?'':`<circle cx="74" cy="16" r="5" fill="${ac}"/>`}`}],
+['LO9','Lentille','Un cercle qui montre des courbes de niveau, une loupe sur la carte de profondeur.',(bg,ac,mono)=>{const u='c'+(++uid);let p='';for(let k=0;k<6;k++){const y=30+k*9,a=10-k*1.2;p+=`<path d="M10 ${y} C30 ${y-a} 46 ${y+a} 62 ${y} S88 ${y-a} 96 ${y}" stroke="${k===2&&!mono?ac:'currentColor'}"/>`}return `<defs><clipPath id="${u}"><circle cx="50" cy="50" r="34"/></clipPath></defs><circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" stroke-width="5"/><g clip-path="url(#${u})" fill="none" stroke-width="4" stroke-linecap="round">${p}</g>`}],
+['LO10','Mot derrière la crête','« phasma » dont le bas passe derrière une crête ; l’icône garde le « p » et la crête.',(bg,ac,mono)=>`<text x="50" y="66" text-anchor="middle" font-family="Unbounded,sans-serif" font-weight="700" font-size="64" fill="currentColor">p</text><path d="M0 86 L28 70 L44 78 L66 64 L100 76 V100 H0Z" fill="${mono?'currentColor':ac}" stroke="${bg}" stroke-width="4" stroke-linejoin="round"/>`]];
+const mark=(d,bg)=>`<svg viewBox="0 0 100 100" aria-hidden="true">${LOGOS2[0][3](bg,d.acc,0)}</svg>`;
+const barBg=d=>d.bar==='color'?d.ink:d.bar==='module'?d.sf:d.g;
+const tray=()=>`<span class="try">${ico('wifi',2)}${ico('vol',2)}<span>82 %</span></span>`;
+const topbar=(d,st)=>`<div class="kb top k-${d.bar}"><span class="kbl"><span class="lg">${mark(d,barBg(d))}</span><span class="wsd"><i class="on"></i><i></i><i></i></span></span><span class="kbc">Mer. 3 déc. · 10:24</span><span class="kbr">${chip(st)}${tray()}</span></div>`;
+const DOCK=['fil','web','trm','cod','mail','cal','mus','set'];
+const dock=(d,pos='bottom')=>`<div class="kd ${pos} k-${d.bar}">${d.ic==='text'?DOCK.slice(0,6).map(k=>`<span class="dtx">${APPS[k][0]}</span>`).join(''):DOCK.map((k,i)=>`<span${i<3?' class="run"':''}>${app(d,k,0)}</span>`).join('')}</div>`;
+const taskbar=(d,st)=>`<div class="kb bot k-${d.bar}"><span class="kbl"><span class="lg">${mark(d,barBg(d))}</span>${d.ic==='text'?'<span>Apps</span>':''}</span><span class="kbc">${d.ic==='text'?DOCK.slice(0,5).map(k=>`<span class="dtx" style="font-size:14px">${APPS[k][0]}</span>`).join(''):DOCK.slice(0,7).map((k,i)=>`<span${i<3?' class="run"':''}>${app(d,k,0)}</span>`).join('')}</span><span class="kbr">${chip(st)}${tray()}<span>10:24</span></span></div>`;
+const island=(d,st)=>`<div class="ki"><b>10:24</b><span>Mer. 3 déc.</span>${chip(st)}</div><div class="kt">${tray()}</div>`;
+const chrome=(d,kind,st)=>kind==='top'?topbar(d,st)+dock(d):kind==='bottom'?taskbar(d,st):kind==='island'?island(d,st)+dock(d):kind==='side'?topbar(d,st)+dock(d,'side'):kind==='edge'?'<i class="hdl hb"></i><i class="hdl ht"></i><div class="ghost">Barre et dock apparaissent au bord de l’écran, ou avec la touche Super</div>':kind==='dock'?dock(d):'';
+
+const AR='M6 3 L6 25 L11.5 20 L15 28 L18.5 26.5 L15 18.5 L22 18.5 Z';
+const HAND='M12 15V5.5a2 2 0 0 1 4 0V13l5 .8a2.5 2.5 0 0 1 2 2.8L22 24a3 3 0 0 1-3 2.5h-6a3 3 0 0 1-2.4-1.2L6.8 20a2 2 0 0 1 2.9-2.7z';
+const IB='M11 5c2 0 4 1 5 2.5C17 6 19 5 21 5M11 27c2 0 4-1 5-2.5 1 1.5 3 2.5 5 2.5M16 7.5v17';
+const SPIN=(ac,cx=23,cy=24)=>`<g class="spin" style="transform-origin:${cx}px ${cy}px"><circle cx="${cx}" cy="${cy}" r="5" fill="none" stroke="#111" stroke-width="3.4"/><circle cx="${cx}" cy="${cy}" r="5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M${cx} ${cy-5}a5 5 0 0 1 5 5" fill="none" stroke="${ac}" stroke-width="2.4" stroke-linecap="round"/></g>`;
+const solid=p=>`<path d="${p}" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>`;
+const beam=(w=1.4)=>`<path d="${IB}" fill="none" stroke="#fff" stroke-width="${w+2.4}" stroke-linecap="round"/><path d="${IB}" fill="none" stroke="#111" stroke-width="${w}" stroke-linecap="round"/>`;
+const dotted=p=>`<path d="${p}" fill="none" stroke="#111" stroke-width="4.6" stroke-dasharray="0 3.4" stroke-linecap="round"/><path d="${p}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="0 3.4" stroke-linecap="round"/>`;
+const ridge=(p,ac)=>{const u='r'+(++uid);return `<defs><clipPath id="${u}"><path d="M0 0H32V16.5L21 12.5 13.5 18.5 0 14.5Z"/></clipPath><clipPath id="${u}b"><path d="${p}"/></clipPath></defs><path d="${p}" fill="${ac}"/><path d="${p}" fill="#111" clip-path="url(#${u})"/><path d="M0 14.5 L13.5 18.5 L21 12.5 L32 16.5" fill="none" stroke="#fff" stroke-width="1.3" clip-path="url(#${u}b)"/><path d="${p}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>`};
+const CROSS='M16 3v9M16 20v9M3 16h9M20 16h9';
+const CURS={
+ nette:{n:()=>solid(AR),l:()=>solid(HAND),t:()=>beam(),w:ac=>solid(AR)+SPIN(ac)},
+ dots:{n:()=>dotted(AR),l:()=>dotted(HAND),t:()=>`<path d="${IB}" fill="none" stroke="#111" stroke-width="4.4" stroke-dasharray="0 3.4" stroke-linecap="round"/><path d="${IB}" fill="none" stroke="#fff" stroke-width="2.4" stroke-dasharray="0 3.4" stroke-linecap="round"/>`,w:ac=>`<g class="spin" style="transform-origin:16px 16px">${Array.from({length:8},(_,i)=>{const a=i/8*Math.PI*2;return `<circle cx="${(16+9*Math.cos(a)).toFixed(1)}" cy="${(16+9*Math.sin(a)).toFixed(1)}" r="${i===0?2.6:1.8}" fill="${i===0?ac:'#fff'}" stroke="#111" stroke-width="1"/>`}).join('')}</g>`},
+ ring:{n:()=>`<circle cx="16" cy="16" r="10" fill="none" stroke="#111" stroke-opacity=".5" stroke-width="3"/><circle cx="16" cy="16" r="10" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="16" cy="16" r="3.6" fill="#fff" stroke="#111" stroke-width="1.4"/>`,l:ac=>`<circle cx="16" cy="16" r="13" fill="${ac}" fill-opacity=".28" stroke="${ac}" stroke-width="1.8"/><circle cx="16" cy="16" r="3" fill="#fff" stroke="#111"/>`,t:()=>beam(1.2),w:ac=>`<circle cx="16" cy="16" r="10" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2.4"/><g class="spin" style="transform-origin:16px 16px"><path d="M16 6a10 10 0 0 1 10 10" fill="none" stroke="${ac}" stroke-width="2.6" stroke-linecap="round"/></g><circle cx="16" cy="16" r="3" fill="#fff" stroke="#111"/>`},
+ crete:{n:ac=>ridge(AR,ac),l:ac=>ridge(HAND,ac),t:ac=>beam()+`<path d="M16 17v7.5" stroke="${ac}" stroke-width="1.6"/>`,w:ac=>ridge(AR,ac)+SPIN(ac)},
+ reticule:{n:()=>solid('M6 3 L6 22 L10.5 18 L13.5 25 L16 24 L13 17 L19 17Z')+'<path d="M6 0.5v1.5M0.5 3h2" stroke="#fff" stroke-width="1.2"/>',l:ac=>`<path d="${CROSS}" stroke="#111" stroke-width="4" stroke-linecap="round"/><path d="${CROSS}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="16" r="2.2" fill="${ac}" stroke="#111"/>`,t:()=>beam(1.2)+'<path d="M13 16h6" stroke="#111" stroke-width="1.2"/>',w:ac=>`<path d="${CROSS}" stroke="#111" stroke-width="3.4" stroke-linecap="round"/><path d="${CROSS}" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/><g class="spin" style="transform-origin:16px 16px"><path d="M16 7a9 9 0 0 1 9 9M16 25a9 9 0 0 1-9-9" fill="none" stroke="${ac}" stroke-width="2.2" stroke-linecap="round"/></g>`}};
+const csvg=(k,s,ac,sz)=>`<svg viewBox="0 0 32 32" width="${sz}" height="${sz}" aria-hidden="true" style="overflow:visible">${CURS[k][s](ac)}</svg>`;
+const curAt=(d,c)=>`<div class="cur" style="left:${c.x}px;top:${c.y}px">${csvg(c.k,'n',d.acc,30)}</div>`;
+
+const desk=(d,{mid='',ui='',bar=d.ba,dim=0,wall=1,bg='',st='Travail',cur=null})=>`<div class="dw"><div class="dk" style="${vars(d)}">${wall?scene(d,mid):''}${bg}${dim?`<div class="dim" style="--dm:${dim}%"></div>`:''}<div class="ui">${ui}</div>${chrome(d,bar,st)}${cur?curAt(d,cur):''}</div></div>`;
+const FILES=['Documents','Images','Musique','Projets','Vidéos','phasma'];
+const STC='#D4202A';
+const win=(d,kind,{x,y,w,h,t='Fichiers',act=1,body='files',st='Course F1'})=>{
+ const bt='<span class="bt"><i></i><i></i><i class="x"></i></span>';
+ const head=kind==='cosmic'?`<div class="kh"><span class="ic">${ico(body==='files'?'fil':'cod',1.8)}</span><span class="tt">${t}</span>${bt}</div>`:kind==='verre'?`<div class="kh"><span class="tt">${t}</span>${bt}</div>`:kind==='module'?`<div class="kh"><span class="cdn">${act?'01':'02'}</span><span class="tt l">${t}</span><span class="cdn">~/Projets</span><span class="bt sq"><i>–</i><i>□</i><i>×</i></span></div>`:kind==='etat'?`<div class="kh"><span class="tt l">${t}</span><span class="stc">${st}</span>${bt}</div>`:'';
+ const side=kind==='cadre'?`<span class="d3"><i></i><i></i><i></i></span><b class="sdt">${t}</b>`:'';
+ const b=body==='files'?`<div class="fs"><div class="fsd">${side}${['Accueil','Récents','Projets','Images','Téléchargements','Corbeille'].map((n,i)=>`<span${i===2?' class="on"':''}>${n}</span>`).join('')}</div><div class="fsg">${FILES.map(n=>`<span class="fo"><i></i>${n}</span>`).join('')}</div></div>`:`<div class="tx">${side}${[62,80,45,70,30,88,54,40,76,58,66].map((w,i)=>`<i style="width:${w}%;${i%4===0?'background:var(--wacc);opacity:.75':''}"></i>`).join('')}</div>`;
+ return `<div class="kw f-${kind}${act?' act':''}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--st:${STC}">${head}<div class="kwb">${b}</div></div>`};
+const home=(d,o={})=>{const cs=Math.round(d.cs*1.45),L=o.l??56,T=o.t??64,emb=d.ws==='embed';
+ const wgs=`<div class="row">${wg(d,'f1')}${wg(d,'ag',1)}${wg(d,'wx')}</div>`;
+ const mid=`<div class="ck" style="font-size:${cs}px;top:${T}px;left:${L}px">10:24</div>`+(emb?X(`top:${T+cs+48}px;left:${L}px`,wgs):'');
+ const ui=X(`top:${T+cs+14}px;left:${L+2}px`,'<p class="dt">Mercredi 3 décembre · 6° · pluie à 11 h</p>')+(emb?'':X(`top:${T+cs+48}px;left:${L}px`,wgs))+(o.win?win(d,o.fe||d.fe,{x:580,y:96,w:340,h:300}):'')+(o.ui||'');
+ return desk(d,{mid,ui,bar:o.bar||d.ba,st:o.st,cur:o.cur})};
+
+const TG={theme:['Réglages de COSMIC','#5FBF8A'],own:['Surface PHASMA','#E0B04A'],comp:['Modifier COSMIC','#E5302A']};
+const tags=ks=>`<p class="tags">${ks.map(k=>`<span class="tag"><i style="background:${TG[k][1]}"></i>${TG[k][0]}</span>`).join('')}</p>`;
+const vote=id=>`<div class="vote" data-id="${id}"><button type="button" data-v="oui">Oui</button><button type="button" data-v="bof">Bof</button><button type="button" data-v="non">Non</button></div>`;
+const opt=(id,n,p,vis,tg)=>`<article class="opt">${vis}<h3><span>${id}</span> ${n}</h3><p>${p}</p>${tg?tags(tg):''}${vote(id)}</article>`;
+
+const BA=[['BA1','Barre en haut, dock flottant','Le schéma de COSMIC : une barre fine en haut (espaces, date, état, réseau), un dock qui flotte en bas.','top',['theme','own']],
+['BA2','Une seule barre en bas','Lanceur, apps épinglées au centre, état et heure à droite. Familier pour qui vient de Windows ou du mode bureau d’Android.','bottom',['theme','own']],
+['BA3','Îlot en haut','Pas de barre : une pastille au centre avec l’heure et l’état, qui s’ouvre quand un état change (SS2). Le dock reste en bas.','island',['theme','own']],
+['BA4','Dock sur le côté','Dock vertical à gauche, barre fine en haut : toute la hauteur reste aux fenêtres sur un écran 16:10.','side',['theme','own']],
+['BA5','Rien en permanence','Barre et dock cachés, qui apparaissent au bord de l’écran ou avec Super. Le fond respire ; le plus calme.','edge',['theme']]];
+const FE=[['FE1','COSMIC soigné','La fenêtre de COSMIC réglée par le style : arrondi, couleurs, ombre, liseré de la fenêtre active à l’accent.','cosmic',['theme']],
+['FE2','Cadre sans barre de titre','Les boutons deviennent trois points en haut de la colonne de gauche, le titre descend dans la fenêtre. Seulement dans les apps de PHASMA ; les autres gardent leur barre.','cadre',['own']],
+['FE3','Verre','Le verre dépoli de COSMIC sur toute la fenêtre, titre en grand. Le liseré irisé demanderait de modifier COSMIC ; sinon, un liseré uni.','verre',['theme','comp']],
+['FE4','Module','En-tête d’instrument : numéro, titre et chemin en chasse fixe, filet d’accent sur la fenêtre active, coins presque droits. En entier dans nos apps ; coins et couleurs pour les autres.','module',['own','theme']],
+['FE5','Teinte de l’état','La barre de titre prend la couleur du Screen State en cours, avec son nom. Passe par l’accent et le fond des apps que COSMIC sait changer ; jusqu’où il teinte la barre de titre reste à vérifier.','etat',['theme']]];
+const CU=[['CU1','Flèche nette','La flèche classique, noire à contour blanc, un peu plus ronde. Lisible sur tous les fonds.','nette'],
+['CU2','À points','Le contour tracé en points, comme les chiffres de D1. Se voit bien, plus décoratif.','dots'],
+['CU3','Point et anneau','Un point dans un anneau, qui grossit sur un lien. Doux, va avec D3.','ring'],
+['CU4','Flèche à crête','Coupée par une ligne de crête, le bas à l’accent : le logo LO6 devenu curseur.','crete'],
+['CU5','Réticule','Flèche fine et réticule pour viser juste, comme un instrument (D4).','reticule']];
+const LA=[['LA1','Grille plein écran','Toutes les apps en grande grille, filtrées par catégorie, la recherche en haut. Le tiroir TI1 d’Android, en large.'],
+['LA2','Palette, la recherche d’abord','Super ouvre une palette au centre : apps, contacts, réglages, widgets et Screen States dans les mêmes résultats.'],
+['LA3','Index typographique','Les apps de l’état en cours en grands mots, l’heure et les infos à droite. La version bureau de D5.'],
+['LA4','Menu de la barre','Un menu attaché à la barre : apps épinglées, proposées par l’état, fichiers récents. Va avec BA2.']];
+const WD=[['WD1','Libres, entre les couches','Les widgets se posent où l’on veut sur le fond ; avec WS5, le premier plan passe devant eux et devant l’heure.'],
+['WD2','Colonne à droite','Une colonne de widgets rangée sur le bord ; les fenêtres s’arrangent à côté au lieu de la couvrir.'],
+['WD3','Sur la grille des pages','Comme aujourd’hui (L4) : widgets et apps alignés sur une grille, une page d’accueil à la fois.'],
+['WD4','Tableau de bord','Super + W assombrit les fenêtres et montre tous les widgets en grand, par-dessus.']];
+const SS=[['SS1','Pastille dans la barre','La pastille de l’état ouvre la liste : état actif, suivants, suspendre pendant une heure.'],
+['SS2','Annonce à la bascule','Quand un état démarre, l’îlot s’ouvre et dit pourquoi, avec Annuler pendant quelques secondes.'],
+['SS3','Bords teintés','Un liseré lumineux de la couleur de l’état tout autour de l’écran ; rien d’autre ne bouge.'],
+['SS4','Éditeur en fenêtre','Liste des états, recette Quand / Alors avec le style imposé, aperçu en direct et frise de la journée, dans une seule fenêtre.']];
+const VR=[['VR1','Heure derrière le sujet','L’écran verrouillé reprend le fond : l’heure passe derrière le premier plan, le mot de passe en dessous.',['comp']],
+['VR2','Veille en courbes de niveau','Après quelques minutes, tout s’éteint sauf le contour des couches et l’heure, en traits fins.',['own']],
+['VR3','Démarrage qui construit le fond','Le logo sur noir, puis le fond se pose couche par couche jusqu’à l’écran de connexion.',['own','comp']]];
+
+const row=(d,k,n,m='')=>`<div class="li">${d.ic==='text'?'':app(d,k,0)}<span><b>${n}</b>${m?`<small>${m}</small>`:''}</span></div>`;
+const STS=[['Travail','#2F6BFF','Actif depuis 9:00, jusqu’à 18:00',1],['Course F1','#E5302A','Attend : séance F1 en cours',0],['Nuit','#6B5BD6','Prévu à 23:00',0],['Sobre','#8A8F98','Si la batterie passe sous 15 %',0]];
+const LAV={
+ LA1:d=>desk(d,{bar:'none',dim:88,ui:X('top:34px;left:300px;right:300px','<div class="srch">Rechercher une app</div>')+X('top:92px;left:0;right:0',`<div class="row" style="justify-content:center;gap:8px">${['Toutes','Travail','Médias','Outils','Système'].map((c,i)=>`<span class="pill${i===1?' on':''}">${c}</span>`).join('')}</div>`)+X('top:150px;left:90px;right:90px',`<div class="ag" style="grid-template-columns:repeat(8,minmax(0,1fr))">${Object.keys(APPS).map(k=>app(d,k)).join('')}</div>`)+X('top:540px;left:0;right:0','<div class="pd"><i class="on"></i><i></i></div>')}),
+ LA2:d=>desk(d,{dim:35,ui:win(d,d.fe,{x:80,y:70,w:520,h:380,t:'Notes',act:0,body:'text'})+X('top:96px;left:220px;width:520px',`<div class="card" style="padding:14px 16px"><div class="srch on">cal<i class="caret"></i></div><p class="lb2" style="margin-top:12px">Apps</p>${row(d,'cal','Agenda','Ouvrir')}${row(d,'calc','Calculatrice')}<p class="lb2">Contacts</p><div class="li"><span class="av">PD</span><span><b>Pascal Durand</b><small>06 39 98 12 34</small></span></div><p class="lb2">Réglages, widgets, états</p>${row(d,'set','Agendas suivis','Screen States › condition Agenda')}${row(d,'cal','Widget Agenda','Poser sur le bureau')}</div>`)}),
+ LA3:d=>desk(d,{bar:'none',dim:d.ic==='text'?18:70,ui:X('top:48px;left:72px',`<ul class="ix">${['Éditeur','Terminal','Navigateur','Agenda','Mail','Fichiers','Musique'].map((n,i)=>`<li${i===3?' class="on"':''}>${n}${i===3?'<small>11:00 Revue de code</small>':''}</li>`).join('')}</ul>`)+X('top:60px;right:72px;text-align:right',`<div class="ck" style="position:static;font-size:${Math.round(d.cs*1.2)}px">10:24</div><p class="dt" style="margin-top:10px">Mer. 3 déc. · 6° · F1 J-101</p><p style="margin-top:12px">${chip('Travail')}</p>`)+X('top:520px;left:600px;right:72px','<div class="srch">Taper pour chercher</div>')}),
+ LA4:d=>desk(d,{bar:'bottom',ui:win(d,d.fe,{x:470,y:60,w:440,h:340,t:'Notes',act:0,body:'text'})+X('left:10px;bottom:58px;width:400px',`<div class="card" style="padding:14px 16px"><div class="srch" style="height:36px">Rechercher</div><p class="lb2" style="margin-top:12px">Épinglées</p><div class="ag" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 2px">${['fil','web','trm','cod','mail','cal','mus','set','pho','calc'].map(k=>app(d,k)).join('')}</div><p class="lb2">Proposées par l’état Travail</p>${row(d,'cal','Agenda','11:00 Revue de code')}${row(d,'cod','Éditeur','phasma-linux, ouvert hier')}<p class="lb2">Récents</p>${row(d,'fil','rapport-v0.4.md','Il y a 20 min')}</div>`)})};
+const WDV={
+ WD1:d=>{const cs=Math.round(d.cs*1.45),wgs=`<div class="row">${wg(d,'f1')}${wg(d,'ag',1)}${wg(d,'wx')}</div>`;return desk(d,{mid:`<div class="ck" style="font-size:${cs}px;top:64px;left:56px">10:24</div>`+X(`top:${64+cs+48}px;left:56px`,wgs),ui:X(`top:${64+cs+14}px;left:58px`,'<p class="dt">Les widgets et l’heure sont dans le fond, derrière les sapins</p>')+X('top:96px;left:640px',wg(d,'gh',0,d.ws==='embed'?'flat':d.ws))})},
+ WD2:d=>desk(d,{ui:win(d,d.fe,{x:34,y:56,w:560,h:420})+X('top:42px;right:12px;bottom:84px;width:330px',`<div class="card" style="height:100%;display:flex;flex-direction:column;gap:12px;padding:12px">${wg(d,'wx',0,d.ws==='embed'?'flat':d.ws,'').replace('class="wg','style="width:auto;height:150px" class="wg')}<div class="row">${wg(d,'f1',0,d.ws==='embed'?'flat':d.ws)}${wg(d,'st',1,d.ws==='embed'?'flat':d.ws)}</div>${wg(d,'ag',0,d.ws==='embed'?'flat':d.ws).replace('class="wg','style="width:auto;height:112px" class="wg')}</div>`)}),
+ WD3:d=>desk(d,{ui:'<div class="grd"></div>'+X('top:44px;left:24px',wg(d,'f1',0,d.ws,'c22'))+X('top:44px;left:216px',wg(d,'ag',1,d.ws,'c22'))+X('top:44px;left:408px;width:384px;display:grid;grid-template-columns:repeat(4,96px);grid-auto-rows:96px;place-items:center',['fil','web','trm','cod','mail','cal','mus','set'].map(k=>app(d,k)).join(''))+X('top:236px;left:24px;width:288px;display:grid;grid-template-columns:repeat(3,96px);grid-auto-rows:96px;place-items:center',['pho','calc','map'].map(k=>app(d,k)).join(''))+X('top:476px;left:0;right:0','<div class="pd"><i></i><i class="on"></i><i></i></div>')+X('top:40px;right:30px','<span class="pill on">Modifier la page</span>')}),
+ WD4:d=>desk(d,{dim:62,ui:win(d,d.fe,{x:60,y:60,w:520,h:380,act:0})+win(d,d.fe,{x:420,y:120,w:480,h:360,t:'Notes',act:0,body:'text'})+X('top:58px;left:0;right:0;text-align:center','<p class="dt" style="font-size:16px">Tableau de bord · Super + W</p>')+X('top:100px;left:0;right:0',`<div class="row" style="justify-content:center">${['wx','f1','ag','st'].map((k,i)=>wg(d,k,i%2,d.ws==='embed'?'flat':d.ws,'c22')).join('')}</div>`)+X('top:300px;left:0;right:0',`<div class="row" style="justify-content:center">${wg(d,'gh',0,d.ws==='embed'?'flat':d.ws,'c22')}<div class="card" style="width:556px;height:176px"><p class="lb2">Screen State</p><b style="font:var(--dw) 30px var(--fd)">Travail</b><p class="dt" style="text-shadow:none;margin-top:6px">Jusqu’à 18:00, puis Sport</p></div></div>`)})};
+const SSV={
+ SS1:d=>home(d,{bar:'top',ui:X('top:38px;right:96px;width:330px',`<div class="card" style="padding:12px 14px">${STS.map(([n,c,m,a])=>`<div class="li"><i class="sd" style="background:${c}"></i><span><b>${n}</b><small>${m}</small></span><span class="tg${a?' on':''}"></span></div>`).join('')}<div class="rw" style="border-top:1px solid color-mix(in srgb,var(--ink) 10%,transparent)"><span>Suspendre l’état actif</span><b>1 h</b></div><div class="add">Modifier les états…</div></div>`)}),
+ SS2:d=>home(d,{bar:'dock',st:'Course F1',ui:'<div class="inkk"></div>'+`<div class="kix"><i class="sd" style="background:#E5302A;width:14px;height:14px"></i><span><b>Course F1 commence</b><small>Déclenché par la séance F1 en cours · style Matrice 2 imposé</small></span><span class="pill">Annuler</span><span class="pill on">OK</span></div>`}),
+ SS3:d=>desk(d,{bar:'top',st:'Course F1',ui:win(d,d.fe,{x:170,y:80,w:620,h:400})+`<div class="glow" style="--stc:#E5302A"></div>`}),
+ SS4:d=>{const y=h=>((h-6)/18*100).toFixed(1);const B=[[6,9,'Matin',''],[9,18,'Travail','#2F6BFF'],[18,19.5,'Sport',''],[19.5,23,'Soirée',''],[23,24,'Nuit','#6B5BD6']];
+  const body=`<div class="ed"><div class="el"><p class="lb2">États</p>${STS.map(([n,c,m],i)=>`<div class="li" style="min-height:44px;${i===1?'background:color-mix(in srgb,var(--acc) 16%,transparent);border-radius:8px;padding:0 8px;margin:0 -8px':''}"><i class="sd" style="background:${c}"></i><span><b>${n}</b><small>${m}</small></span></div>`).join('')}<div class="add">+ Nouvel état</div></div><div><div class="rw" style="border:0"><b style="font:var(--dw) 20px var(--fd);color:var(--wink)">Course F1</b><span class="tg on"></span></div><p class="lb2">Quand</p><div class="cd"><b>Séance F1 en cours</b><small>Widget F1 direct · course ou qualifications</small></div><div class="op"><span class="on">ET</span><span>OU</span></div><div class="cd"><b>Entre 7 h et 23 h</b><small>Tous les jours</small></div><p class="lb2">Alors</p>${[['Style','D1 Matrice 2, imposé'],['Fond','Couches teintées en rouge'],['Page','F1 direct'],['Curseur','À points']].map(([a,b])=>`<div class="rw"><span>${a}</span><b>${b}</b></div>`).join('')}</div><div class="ep"><p class="lb2">Aperçu en direct</p>${home(DIRS.d1,{st:'Course F1'})}<div class="btn">Essayer 30 s</div></div><div class="ef"><div class="fr">${[6,9,12,15,18,21,24].map(h=>`<span class="h" style="left:${y(h)}%">${h} h</span>`).join('')}${B.map(([a,b,n,c])=>`<span class="bn" style="left:${y(a)}%;width:calc(${(y(b)-y(a)).toFixed(1)}% - 3px);${c?`background:${c};color:#fff`:''}">${n}</span>`).join('')}<i class="now" style="left:${y(10.4)}%"></i></div></div></div>`;
+  return desk(d,{bar:'top',ui:`<div class="kw f-cosmic act" style="left:24px;top:42px;width:912px;height:470px">${d.fe==='cadre'?'':`<div class="kh"><span class="tt">Screen States</span><span class="bt"><i></i><i></i><i class="x"></i></span></div>`}<div class="kwb">${body}</div></div>`})}};
+const VRV={
+ VR1:d=>desk(d,{bar:'none',mid:`<div class="ck" style="font-size:${Math.round(d.cs*2)}px;top:150px;left:0;right:0;text-align:center">10:24</div>`,ui:X('top:120px;left:0;right:0;text-align:center','<p class="dt" style="font-size:16px">Mercredi 3 décembre</p>')+X('top:400px;left:0;right:0',`<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><span class="av" style="width:56px;height:56px;font-size:20px">T</span><b class="dt" style="font-size:15px">Timothe</b><div class="srch" style="width:280px;background:color-mix(in srgb,var(--g) 55%,transparent)">Mot de passe</div></div>`)+X('top:14px;right:16px',tray())+X('bottom:16px;left:16px',chip('Nuit dans 40 min'))}),
+ VR2:d=>desk(d,{wall:0,bar:'none',bg:`<svg class="sc" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="960" height="600" fill="#000"/><g fill="none" stroke="${d.id==='d4'||d.id==='d5'?'#EDEDED':d.acc}" stroke-opacity=".32"><path d="${KFAR}"/><path d="${KMID}"/><path d="${KGND}"/><path d="${KPINES}"/><path d="${KFAR}" transform="translate(0 20)" stroke-opacity=".5"/><path d="${KMID}" transform="translate(0 24)" stroke-opacity=".5"/></g></svg>`,ui:X('top:200px;left:0;right:0;text-align:center',`<div class="ck" style="position:static;font-size:${Math.round(d.cs*1.3)}px;color:#EDEDED;opacity:.85">10:24</div><p class="dt" style="color:#EDEDED;opacity:.7;margin-top:12px">Mer. 3 déc. · 82 % · bouger la souris pour revenir</p>`)}),
+ VR3:d=>{const L=(p,c,cls)=>`<svg class="sc ${cls}" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="${p}" fill="${c}"/></svg>`;const u='v'+(++uid);
+  return desk(d,{wall:0,bar:'none',bg:`<svg class="sc" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="960" height="600" fill="#000"/></svg><svg class="sc b1" viewBox="0 0 960 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${d.sky[0]}"/><stop offset="1" stop-color="${d.sky[1]}"/></linearGradient></defs><rect width="960" height="600" fill="url(#${u})"/><circle cx="532" cy="232" r="24" fill="${d.sun}"/><path d="${KFAR}" fill="${d.far}"/></svg>${L(KMID,d.mid,'b2')}${L(KPINES+KGND,d.fore,'b3')}<div class="x blg" style="inset:0;display:grid;place-items:center;background:#000;color:#EDEDEA"><svg viewBox="0 0 100 100" width="120" height="120">${LOGOS2[0][3]('#000',d.acc,0)}</svg></div>`,ui:X('top:410px;left:0;right:0','<div class="bfd" style="display:flex;flex-direction:column;align-items:center;gap:10px"><span class="av" style="width:56px;height:56px;font-size:20px">T</span><div class="srch" style="width:280px;background:color-mix(in srgb,var(--g) 55%,transparent)">Mot de passe</div></div>')})}};
+
+const pxScene=(v,mist)=>{const pl=(cls,inner)=>`<svg class="pl ${cls}" viewBox="0 0 390 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${inner}</svg>`;
+ const pines=[[60,182,120,40],[96,184,90,30],[230,182,130,44],[330,184,110,36]].map(a=>pine(...a)).join('');
+ return `<div class="px${v?' v':''}"><div class="pz">${pl('l1','<rect x="-40" y="-40" width="470" height="270" fill="#3E6A5F"/><circle cx="210" cy="56" r="12" fill="#FFB59E"/><path d="M-40 100 L40 70 L80 88 L130 50 L180 82 L230 58 L290 86 L340 62 L430 80 V230 H-40Z" fill="#2C4A42"/>')}${pl('l2','<path d="M-40 130 C70 112 130 128 200 108 C260 92 320 120 430 110 V230 H-40Z" fill="#1A2C27"/>')}${mist?'<div class="mist"></div>':''}${pl('l3',`<path d="${pines}M-40 178 C100 166 220 182 430 168 V230 H-40Z" fill="#08100D"/>`)}</div><div class="pw2"><div class="wsp"><i style="left:8%;top:12%;width:32%;height:38%"></i><i style="left:56%;top:30%;width:30%;height:34%"></i></div><div class="wsp"><i style="left:30%;top:16%;width:40%;height:44%"></i></div></div><div class="pxi"><i></i><i></i></div></div>`};
+const PX=[['PX1','Couches qui glissent','Ta consigne : fond agrandi de 6 %, et au changement d’espace chaque couche glisse dans le même sens, la plus proche le plus vite. Les fenêtres, elles, changent d’espace d’un bloc.',pxScene(0,0)],
+['PX2','Avec brume de passage','Pareil, plus un voile de brume qui passe entre les couches pendant le trajet. Va avec D3.',pxScene(0,1)],
+['PX3','Dans le sens des espaces','Quand les espaces de COSMIC sont empilés à la verticale, les couches montent ou descendent au lieu de glisser de côté.',pxScene(1,0)]];
+const mdk='<div class="mdk"><i></i><i class="a"></i><i></i><i></i></div>';
+const MB=[['MB1','Ressort','La fenêtre arrive en rebondissant un peu : MO1 sur le bureau.',`<div class="m1"><div class="mob"></div><div class="mw"></div>${mdk}</div>`],
+['MB2','Montée depuis le dock','La fenêtre grandit depuis son icône du dock, et y retourne quand on la réduit.',`<div class="m2"><div class="mob"></div><div class="mw"></div>${mdk}</div>`],
+['MB3','Apparition','Elle monte de quelques pixels en passant du flou au net : MO4.',`<div class="m3"><div class="mob"></div><div class="mw"></div>${mdk}</div>`],
+['MB4','Matrice','Une vague de points dessine la fenêtre avant qu’elle apparaisse : MO3.',`<div class="m4"><div class="mob"></div><div class="dg" data-n="60"></div><div class="mw"></div>${mdk}</div>`],
+['MB5','Sobre','Un fondu de 150 ms, rien d’autre : MO5. C’est aussi ce que donne « Réduire les animations ».',`<div class="m5"><div class="mob"></div><div class="mw"></div>${mdk}</div>`]];
+
+let cur='d2';
+let V={};try{V=JSON.parse(localStorage.getItem('phasma-bureau-votes')||'{}')||{}}catch(e){V={}}
+const save=()=>{try{localStorage.setItem('phasma-bureau-votes',JSON.stringify(V))}catch(e){}};
+const ro=new ResizeObserver(es=>{for(const e of es){const w=e.contentRect.width;if(w)e.target.style.setProperty('--s',(w/960).toFixed(4))}});
+const obs=()=>$$('.dw').forEach(el=>ro.observe(el));
+
+$('#bu').innerHTML=Object.values(DIRS).map(d=>`<article class="opt">${home(d,{win:1})}<h3><span>BU${d.i}</span> ${d.n} au bureau</h3><p>${d.dk}</p><p class="meta"><b>Ensemble par défaut :</b> ${BA.find(b=>b[3]===d.ba)[0]}, ${FE.find(f=>f[3]===d.fe)[0]}, ${CU.find(c=>c[3]===d.cu)[0]}${d.id==='d5'?' · D5 reste une option (Bof sur Android)':''}</p>${vote('BU'+d.i)}</article>`).join('');
+$('#cuGrid').innerHTML=CU.map(([id,n,p,k])=>`<article class="opt"><div class="curp" style="${vars(DIRS[{nette:'d5',dots:'d1',ring:'d3',crete:'d2',reticule:'d4'}[k]])}">${[['n','Normal'],['l','Lien'],['t','Texte'],['w','Attente']].map(([s,l])=>`<figure>${csvg(k,s,DIRS[{nette:'d5',dots:'d1',ring:'d3',crete:'d2',reticule:'d4'}[k]].acc,52)}<figcaption>${l}</figcaption></figure>`).join('')}<div class="rl">Taille réelle ${['n','l','t','w'].map(s=>csvg(k,s,'#FF7A59',24)).join('')}</div></div><h3><span>${id}</span> ${n}</h3><p>${p}</p>${tags(['own'])}${vote(id)}</article>`).join('');
+$('#pxGrid').innerHTML=PX.map(([id,n,p,h])=>opt(id,n,p,`<div class="mo">${h}</div>`,['own'])).join('');
+$('#mbGrid').innerHTML=MB.map(([id,n,p,h])=>opt(id,n,p,`<div class="mo">${h}</div>`,['own','comp'])).join('');
+for(const g of $$('.dg')){const n=+g.dataset.n;g.innerHTML=Array.from({length:n},(_,i)=>`<i style="animation-delay:${((i%12)*.07+Math.floor(i/12)*.05).toFixed(2)}s"></i>`).join('')}
+const icoBg4=[['#000','#F4F4F4','#E5302A'],['#0E1513','#EAF2EE','#FF7A59'],['#090B12','#EEF0FF','#9FE3FF'],['#E6E4DF','#141414','#FF5A1F']];
+$('#loGrid').innerHTML=LOGOS2.map(([id,n,p,f])=>`<article class="opt"><div class="boot"><svg viewBox="0 0 100 100">${f('#000','#FF7A59',0)}</svg><i></i></div><div class="lrow"><div class="lbar"><svg viewBox="0 0 100 100" style="color:#F4F4F4">${f('#000','#E5302A',1)}</svg>Mer. 3 déc. · 10:24</div><div class="apps4">${icoBg4.map(([b,c,a])=>`<span style="background:${b};color:${c}"><svg viewBox="0 0 100 100">${f(b,a,0)}</svg></span>`).join('')}</div></div><h3><span>${id}</span> ${n}</h3><p>${p}</p>${vote(id)}</article>`).join('');
+$('#imp').innerHTML=[['d4','Travail','impose D4 Instrument'],['d1','Course F1','impose D1 Matrice 2'],['d3','Nuit','impose D3 Spectre']].map(([k,s,t])=>`<figure>${home(DIRS[k],{st:s,win:1})}<figcaption><b>${s}</b> ${t}</figcaption></figure>`).join('');
+$('.dsw').insertAdjacentHTML('beforeend',Object.values(DIRS).map(d=>`<button type="button" data-d="${d.id}">D${d.i} ${d.n}</button>`).join(''));
+
+const render=()=>{const d=DIRS[cur];
+ $$('.dsw button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.d===cur)));
+ $('#hero').innerHTML=home(d,{win:1,cur:{k:d.cu,x:742,y:236}});
+ $('#baGrid').innerHTML=BA.map(([id,n,p,k,tg])=>opt(id,n,p,home(d,{bar:k,win:1,l:k==='side'?100:56}),tg)).join('');
+ $('#feGrid').innerHTML=FE.map(([id,n,p,k,tg])=>opt(id,n,p,desk(d,{bar:'top',ui:win(d,k,{x:400,y:56,w:500,h:320,t:'Notes',act:0,body:'text'})+win(d,k,{x:96,y:140,w:560,h:360}),cur:{k:d.cu,x:520,y:330}}),tg)).join('');
+ $('#laGrid').innerHTML=LA.map(([id,n,p])=>opt(id,n,p,LAV[id](d),['own'])).join('');
+ $('#wdGrid').innerHTML=WD.map(([id,n,p])=>opt(id,n,p,WDV[id](d),['own'])).join('');
+ $('#ssGrid').innerHTML=SS.map(([id,n,p])=>opt(id,n,p,SSV[id](d),['own'])).join('');
+ $('#vrGrid').innerHTML=VR.map(([id,n,p,tg])=>opt(id,n,p,VRV[id](d),tg)).join('');
+ obs();paint()};
+
+const paint=()=>{const order=[];$$('.vote').forEach(v=>{const id=v.dataset.id;order.push(id);$$('button',v).forEach(b=>b.setAttribute('aria-pressed',String(V[id]===b.dataset.v)))});
+ const all=[...new Set([...order,...Object.keys(V)])];const by={oui:[],bof:[],non:[]};all.forEach(id=>{if(by[V[id]])by[V[id]].push(id)});
+ const note=$('#note').value.trim();
+ $('#out').value=`Refonte DA du bureau PHASMA Linux, mes choix\nOui : ${by.oui.join(', ')||'aucun'}\nBof : ${by.bof.join(', ')||'aucun'}\nNon : ${by.non.join(', ')||'aucun'}${note?`\nRemarques : ${note}`:''}`;
+ const n=by.oui.length+by.bof.length+by.non.length;const f=$('#float');f.hidden=!n;f.textContent=`${n} choix · voir ma réponse`};
+
+document.addEventListener('click',e=>{const b=e.target.closest('.vote button');if(b){const id=b.parentElement.dataset.id;V[id]=V[id]===b.dataset.v?undefined:b.dataset.v;if(!V[id])delete V[id];save();paint();return}
+ const s=e.target.closest('.dsw button');if(s){cur=s.dataset.d;render()}});
+$('#note').addEventListener('input',paint);
+$('#copy').addEventListener('click',async()=>{const t=$('#out');try{await navigator.clipboard.writeText(t.value);$('#copied').textContent='Copiée.'}catch(e){t.select();$('#copied').textContent='Texte sélectionné : Ctrl+C pour copier.'}});
+render();
+}
+</script>
+</body>
+</html>
