@@ -4153,6 +4153,7 @@ name = "phasma-theme"
 version = "0.1.0"
 dependencies = [
  "cosmic-config",
+ "cosmic-settings-config",
  "cosmic-theme",
  "image",
  "phasma-core",

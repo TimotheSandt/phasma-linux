@@ -110,3 +110,16 @@ pub fn panel_style(look: &Look, alpha: f32) -> container::Style {
         ..Default::default()
     }
 }
+
+/// Ligne choisie au clavier dans le lanceur : l'accent, voilé.
+pub fn selected_style(look: &Look) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(with_alpha(look.accent, 0.28))),
+        border: Border {
+            radius: (f32::from(look.radius) / 2.0).into(),
+            color: color(look.accent),
+            width: 1.0,
+        },
+        ..Default::default()
+    }
+}

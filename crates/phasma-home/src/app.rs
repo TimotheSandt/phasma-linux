@@ -23,6 +23,8 @@ use phasma_core::pages::Home;
 use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
+
+mod launcher;
 use phasma_core::states::{
     self, DeactivationReason, DisplayMode, EngineCommand, EngineState, ScreenStateDef, Transition,
     TriggerDebouncer,
@@ -30,8 +32,8 @@ use phasma_core::states::{
 
 use crate::look;
 use crate::{
-    FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, ReloadStyleFn,
-    SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
+    FetchFn, Flags, LaunchFn, OpenFn, RecentFn, ReloadEngineFn, ReloadFn, ReloadStatesFn,
+    ReloadStyleFn, SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
 use phasma_core::style::{Look, StateSignal, StyleSettings};
 
@@ -125,6 +127,11 @@ struct HomeApp {
     surfaces: HashMap<SurfaceId, Surface>,
     /// Annonce de bascule à l'écran (SS2).
     announce: Option<Announce>,
+    /// Lanceur ouvert (LNX-74), socket de la touche Super, ouverture de fichiers, récents.
+    launcher: Option<launcher::Launcher>,
+    launcher_socket: Option<PathBuf>,
+    open: OpenFn,
+    recent: RecentFn,
     start: Instant,
     error: Option<String>,
 }
@@ -161,6 +168,15 @@ enum Message {
     AddPage(SurfaceId),
     RemovePage(SurfaceId),
     CloseAnnounce,
+    /// Touche Super : montre ou cache le lanceur.
+    ToggleLauncher,
+    LauncherQuery(String),
+    LauncherSubmit,
+    LauncherPick(launcher::Pick),
+    LauncherCategory(Option<phasma_core::launcher::Category>),
+    LauncherKey(SurfaceId, launcher::Key),
+    /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
+    Ignore,
 }
 
 impl HomeApp {
@@ -750,6 +766,10 @@ impl cosmic::Application for HomeApp {
             socket,
             surfaces: HashMap::new(),
             announce: None,
+            launcher: None,
+            launcher_socket: flags.launcher_socket,
+            open: flags.open,
+            recent: flags.recent,
             start: Instant::now(),
             error: None,
         };
@@ -786,7 +806,24 @@ impl cosmic::Application for HomeApp {
             _ => None,
         });
         let tick = cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick);
-        Subscription::batch([events, tick])
+        let mut subs = vec![events, tick];
+        if let Some(path) = &self.launcher_socket {
+            subs.push(Subscription::run_with(path.clone(), launcher::requests));
+        }
+        if self.launcher.is_some() {
+            // Échap ferme toujours ; les autres touches, si le champ de recherche ne les a pas
+            // prises (Entrée y valide déjà).
+            subs.push(event::listen_with(|event, status, window| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key,
+                    ..
+                }) => launcher::key_of(&key)
+                    .filter(|k| *k == launcher::Key::Escape || status == event::Status::Ignored)
+                    .map(|k| Message::LauncherKey(window, k)),
+                _ => None,
+            }));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> cosmic::app::Task<Message> {
@@ -803,6 +840,9 @@ impl cosmic::Application for HomeApp {
     fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
         if let Some(a) = self.announce.as_ref().filter(|a| a.surface == id) {
             return self.announce_view(a);
+        }
+        if let Some(l) = self.launcher.as_ref().filter(|l| l.surface == id) {
+            return self.launcher_view(l);
         }
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
@@ -1008,19 +1048,7 @@ impl HomeApp {
         };
         let look = &self.look;
         let color = look.state_color.unwrap_or(look.accent);
-        let dot = container(widget::Space::new())
-            .width(Length::Fixed(12.0))
-            .height(Length::Fixed(12.0))
-            .class(cosmic::theme::Container::custom(move |_| {
-                container::Style {
-                    background: Some(cosmic::iced::Background::Color(look::color(color))),
-                    border: Border {
-                        radius: 6.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }
-            }));
+        let dot = dot(color, 12.0);
         let words = widget::column::with_capacity(2)
             .push(
                 text(format!("{} démarre", d.name))
@@ -1157,6 +1185,10 @@ impl HomeApp {
                 if let Some(s) = self.surfaces.get_mut(&id) {
                     s.size = size;
                 }
+                // Le lanceur vient de s'ouvrir : le clavier va à sa recherche.
+                if self.launcher.as_ref().is_some_and(|l| l.surface == id) {
+                    return launcher::focus();
+                }
             }
             Message::Tick => {
                 if let Some(home) = (self.reload)() {
@@ -1201,6 +1233,17 @@ impl HomeApp {
                 }
             }
             Message::CloseAnnounce => return self.close_announce(),
+            Message::ToggleLauncher => return self.toggle_launcher(),
+            Message::LauncherQuery(q) => self.launcher_query(q),
+            Message::LauncherSubmit => return self.launcher_submit(),
+            Message::LauncherPick(p) => return self.pick(p),
+            Message::LauncherCategory(c) => self.launcher_category(c),
+            Message::LauncherKey(window, k) => {
+                if self.launcher.as_ref().is_some_and(|l| l.surface == window) {
+                    return self.launcher_key(k);
+                }
+            }
+            Message::Ignore => {}
             Message::WidgetData(id, result) => {
                 let now = self.start.elapsed().as_secs_f64();
                 let st = self.widget_states.entry(id).or_default();
@@ -1227,4 +1270,22 @@ pub(crate) fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Point de couleur (annonce, résultats du lanceur).
+fn dot<'a>(c: phasma_core::style::Rgba, size: f32) -> Element<'a, Message> {
+    container(widget::Space::new())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .class(cosmic::theme::Container::custom(move |_| {
+            container::Style {
+                background: Some(cosmic::iced::Background::Color(look::color(c))),
+                border: Border {
+                    radius: (size / 2.0).into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }

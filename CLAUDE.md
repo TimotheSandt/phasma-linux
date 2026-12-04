@@ -35,8 +35,10 @@ cargo run -p phasma-shell -- widget-add crates/phasma-core/tests/fixtures/widget
 cargo run -p phasma-shell -- state-add etat.json && cargo run -p phasma-shell -- state activate <id> && cargo run -p phasma-shell -- states   # Screen States (format : docs/ARCHITECTURE.md)
 cargo run -p phasma-shell -- style && cargo run -p phasma-shell -- style set style D1 && cargo run -p phasma-shell -- state style <id> D4   # styles du bureau (L7, ~/.config/phasma/style.toml) ; ATTENTION : met aussi COSMIC au style, thème et barre (cosmic off pour remettre)
 cargo run -p phasma-theme --example planche_curseurs /tmp/curseurs.png   # curseurs CU1 à CU5 (LNX-73)
+cargo run -p phasma-shell -- launcher   # lanceur PHASMA de l'accueil (touche Super) ; sans accueil : cosmic-launcher
 cargo run -p phasma-shell -- applet   # pastille d'état (SS1) : lancée par cosmic-panel ; seule, s'ouvre en fenêtre
 scripts/test-styles-sway.sh target/debug /tmp/styles   # styles sur sway sans écran (après cargo build --examples --bins)
+scripts/test-lanceur-sway.sh target/debug /tmp/lanceur   # lanceur sur sway sans écran (wtype requis)
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond

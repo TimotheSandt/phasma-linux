@@ -6,6 +6,7 @@
 pub mod apps;
 pub mod hosts;
 pub mod jsonpath;
+pub mod launcher;
 pub mod pages;
 pub mod pointer;
 pub mod states;
