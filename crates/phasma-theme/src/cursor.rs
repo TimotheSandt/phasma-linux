@@ -389,8 +389,18 @@ fn save_default(file: &Path, backup: &Path) -> Result<(), String> {
 /// Remet le thème `default` d'avant PHASMA et retire `phasma-curseur`. Renvoie vrai si quelque
 /// chose a été remis.
 pub fn restore(icons: &Path, backup: &Path) -> Result<bool, String> {
-    if !backup.exists() {
-        return Ok(false);
+    let dir = icons.join(THEME);
+    if !backup_complete(backup) {
+        // Rien de sauvegardé : `default` n'a pas été touché. Reste à retirer le thème PHASMA
+        // (écrit juste avant un échec) et une sauvegarde interrompue.
+        let theme = dir.exists();
+        if theme {
+            std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
+        }
+        if backup.exists() {
+            std::fs::remove_dir_all(backup).map_err(|e| at(backup, &e))?;
+        }
+        return Ok(theme);
     }
     let file = icons.join(DEFAULT_THEME);
     if backup.join(ABSENT).exists() {
@@ -404,7 +414,6 @@ pub fn restore(icons: &Path, backup: &Path) -> Result<bool, String> {
     } else {
         std::fs::copy(backup.join("index.theme"), &file).map_err(|e| at(&file, &e))?;
     }
-    let dir = icons.join(THEME);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
     }
@@ -531,6 +540,20 @@ mod tests {
         point_default(&icons, &backup).unwrap();
         assert!(restore(&icons, &backup).unwrap());
         assert!(!icons.join("default").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restore_removes_the_theme_even_without_backup() {
+        // Thème écrit, mais `default` jamais pointé dessus (échec entre les deux) : `cosmic off`
+        // retire quand même le thème PHASMA.
+        let root = std::env::temp_dir().join(format!("phasma-curseur-seul-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (icons, backup) = (root.join("icons"), root.join("state/curseur-avant"));
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert!(restore(&icons, &backup).unwrap());
+        assert!(!dir.exists());
+        assert!(!restore(&icons, &backup).unwrap(), "plus rien à remettre");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
