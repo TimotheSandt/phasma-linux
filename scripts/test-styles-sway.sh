@@ -19,6 +19,11 @@ for d in icons vulkan glvnd egl fonts; do
 done
 export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/systeme XDG_STATE_HOME=$run/state
 mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/phasma"
+# Applets de la barre comme sur un COSMIC neuf (PHASMA ne les écrit pas s'il ne les connaît pas).
+barre=$XDG_CONFIG_HOME/cosmic/com.system76.CosmicPanel.Panel/v1
+mkdir -p "$barre"
+printf 'Some([\n    "com.system76.CosmicAppletTime",\n])' > "$barre/plugins_center"
+printf 'Some(([\n    "com.system76.CosmicAppletWorkspaces",\n], [\n    "com.system76.CosmicAppletPower",\n]))' > "$barre/plugins_wings"
 printf '[Desktop Entry]\nType=Application\nName=Témoin\nIcon=utilities-terminal\nExec=true\n' \
   > "$XDG_DATA_HOME/applications/temoin.desktop"
 printf 'home = 0\n[[page]]\napps = ["temoin"]\nwidgets = ["meteo-test"]\n' > "$XDG_CONFIG_HOME/phasma/pages.toml"
@@ -88,7 +93,9 @@ echo "OK barre de COSMIC : pastille d'état, BA2 en barre unique en bas sans doc
 "$target/phasma-shell" style set cosmic off | tail -1 | tee "$out/cosmic-off.txt"
 grep -q "réglages d'avant PHASMA remis" "$out/cosmic-off.txt"
 [ ! -e "$cosmic/com.system76.CosmicTheme.Mode" ] || { echo "KO réglages de COSMIC pas remis"; exit 1; }
-[ ! -e "$cosmic/com.system76.CosmicPanel.Panel" ] || { echo "KO barre de COSMIC pas remise"; exit 1; }
+# La barre retrouve ses applets d'avant, sans réglage PHASMA.
+[ ! -e "$cosmic/com.system76.CosmicPanel.Panel/v1/anchor" ] && grep -q CosmicAppletPower "$barre/plugins_wings" \
+  && ! grep -q "fr.phasma.StateApplet" "$barre/plugins_wings" || { echo "KO barre de COSMIC pas remise"; exit 1; }
 
 # Annonce de bascule (SS2) : un état qui démarre de lui-même (planning toute la journée) s'annonce
 # en haut de l'écran, dans sa couleur (#00C853), puis l'annonce part seule après 6 s.
