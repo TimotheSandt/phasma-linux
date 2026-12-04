@@ -64,12 +64,13 @@ pub struct Plugins {
     pub right: Vec<String>,
 }
 
-/// Plan complet : barre, dock (absent : retiré des panneaux), applets de la barre.
+/// Plan complet : barre, dock (absent : retiré des panneaux), applets de la barre (absents :
+/// applets actuels introuvables, ils ne sont pas écrits).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelPlan {
     pub panel: PanelLook,
     pub dock: Option<PanelLook>,
-    pub plugins: Plugins,
+    pub plugins: Option<Plugins>,
 }
 
 fn rgb(c: Rgba) -> [f32; 3] {
@@ -78,7 +79,10 @@ fn rgb(c: Rgba) -> [f32; 3] {
 }
 
 /// Barre et dock pour `look`, à partir des applets actuels de la barre.
-pub fn plan(look: &Look, current: &Plugins) -> PanelPlan {
+/// Plan d'après le style et les applets actuels. Sans applets connus (`None` : ni réglage de
+/// l'utilisateur ni réglage livré avec COSMIC), la liste des applets n'est pas touchée : l'écrire
+/// vide retirerait tous les applets de la barre.
+pub fn plan(look: &Look, current: Option<&Plugins>) -> PanelPlan {
     let t = &look.tokens;
     let (background, opacity) = match t.bar_look {
         BarLook::Solid | BarLook::Module => (Background::ThemeDefault, 1.0),
@@ -109,15 +113,9 @@ pub fn plan(look: &Look, current: &Plugins) -> PanelPlan {
         border_radius: 160,
         margin: 4,
     };
-    let mut plugins = current.clone();
     let (panel, dock) = match look.bar {
         BarLayout::TopAndDock => (bar(Anchor::Top), Some(floating_dock(Anchor::Bottom))),
-        BarLayout::SingleBottom => {
-            if !plugins.center.iter().any(|p| p == APP_LIST) {
-                plugins.center.insert(0, APP_LIST.to_string());
-            }
-            (bar(Anchor::Bottom), None)
-        }
+        BarLayout::SingleBottom => (bar(Anchor::Bottom), None),
         BarLayout::Island => (
             PanelLook {
                 anchor_gap: true,
@@ -140,7 +138,24 @@ pub fn plan(look: &Look, current: &Plugins) -> PanelPlan {
             }),
         ),
     };
-    // Pastille d'état (SS1) : au début de l'aile droite, seulement si elle est choisie.
+    PanelPlan {
+        panel,
+        dock,
+        plugins: current.map(|c| plugins(look, c)),
+    }
+}
+
+/// Applets de la barre pour ce style : la liste des apps au centre avec BA2 seulement (retirée
+/// en quittant BA2), la pastille d'état (SS1) au début de l'aile droite si elle est choisie.
+fn plugins(look: &Look, current: &Plugins) -> Plugins {
+    let mut plugins = current.clone();
+    if look.bar == BarLayout::SingleBottom {
+        if !plugins.center.iter().any(|p| p == APP_LIST) {
+            plugins.center.insert(0, APP_LIST.to_string());
+        }
+    } else {
+        plugins.center.retain(|p| p != APP_LIST);
+    }
     let pill = look.signals.contains(&StateSignal::Pill);
     let has = |p: &Plugins| {
         p.center
@@ -156,11 +171,7 @@ pub fn plan(look: &Look, current: &Plugins) -> PanelPlan {
             side.retain(|x| x != STATE_APPLET);
         }
     }
-    PanelPlan {
-        panel,
-        dock,
-        plugins,
-    }
+    plugins
 }
 
 fn config(config_home: &Path, id: &str) -> Result<Config, String> {
@@ -175,17 +186,25 @@ fn get<T: serde::de::DeserializeOwned>(config_home: &Path, id: &str, key: &str) 
         .or_else(|| Config::system(id, 1).ok().and_then(|c| c.get(key).ok()))
 }
 
-/// Applets actuels de la barre.
-pub fn current_plugins(config_home: &Path) -> Plugins {
-    let center: Option<Vec<String>> = get(config_home, PANEL, "plugins_center").flatten();
-    let wings: Option<(Vec<String>, Vec<String>)> =
-        get(config_home, PANEL, "plugins_wings").flatten();
-    let (left, right) = wings.unwrap_or_default();
-    Plugins {
-        center: center.unwrap_or_default(),
+/// Applets actuels de la barre, s'ils sont connus.
+pub fn current_plugins(config_home: &Path) -> Option<Plugins> {
+    plugins_from(
+        get(config_home, PANEL, "plugins_center").flatten(),
+        get(config_home, PANEL, "plugins_wings").flatten(),
+    )
+}
+
+/// Applets lus : il faut le centre et les ailes, sinon on ne sait pas ce qu'il y a.
+fn plugins_from(
+    center: Option<Vec<String>>,
+    wings: Option<(Vec<String>, Vec<String>)>,
+) -> Option<Plugins> {
+    let (center, (left, right)) = (center?, wings?);
+    Some(Plugins {
+        center,
         left,
         right,
-    }
+    })
 }
 
 fn write_look(c: &Config, id: &str, l: &PanelLook) -> Result<(), String> {
@@ -210,13 +229,14 @@ fn write_look(c: &Config, id: &str, l: &PanelLook) -> Result<(), String> {
 pub fn write(plan: &PanelPlan, config_home: &Path) -> Result<(), String> {
     let panel = config(config_home, PANEL)?;
     write_look(&panel, PANEL, &plan.panel)?;
-    let p = &plan.plugins;
-    panel
-        .set("plugins_center", Some(p.center.clone()))
-        .map_err(|e| format!("{PANEL}/plugins_center : {e}"))?;
-    panel
-        .set("plugins_wings", Some((p.left.clone(), p.right.clone())))
-        .map_err(|e| format!("{PANEL}/plugins_wings : {e}"))?;
+    if let Some(p) = &plan.plugins {
+        panel
+            .set("plugins_center", Some(p.center.clone()))
+            .map_err(|e| format!("{PANEL}/plugins_center : {e}"))?;
+        panel
+            .set("plugins_wings", Some((p.left.clone(), p.right.clone())))
+            .map_err(|e| format!("{PANEL}/plugins_wings : {e}"))?;
+    }
     let mut entries = vec!["Panel".to_string()];
     if let Some(dock) = &plan.dock {
         write_look(&config(config_home, DOCK)?, DOCK, dock)?;
@@ -234,7 +254,7 @@ pub fn apply(look: &Look, config_home: &Path, backup: &Path) -> Result<PanelPlan
         backup,
         &crate::snapshot::COSMIC_IDS,
     )?;
-    let p = plan(look, &current_plugins(config_home));
+    let p = plan(look, current_plugins(config_home).as_ref());
     write(&p, config_home)?;
     Ok(p)
 }
@@ -263,42 +283,53 @@ mod tests {
 
     #[test]
     fn each_bar_layout() {
-        let p = plan(&look(LauncherStyle::Matrix, None), &cosmic_plugins());
+        let p = plan(&look(LauncherStyle::Matrix, None), Some(&cosmic_plugins()));
         assert_eq!(p.panel.anchor, Anchor::Top);
         assert!(p.panel.expand_to_edges);
         assert_eq!(p.dock.as_ref().unwrap().anchor, Anchor::Bottom);
         assert_eq!(p.panel.opacity, 1.0, "D1 : barre pleine");
 
         // D2 : barre transparente.
-        let p = plan(&look(LauncherStyle::Strata, None), &cosmic_plugins());
+        let p = plan(&look(LauncherStyle::Strata, None), Some(&cosmic_plugins()));
         assert_eq!(p.panel.opacity, 0.0);
 
         // BA2 : une seule barre en bas, les apps épinglées dedans, plus de dock.
         let p = plan(
             &look(LauncherStyle::Strata, Some(BarLayout::SingleBottom)),
-            &cosmic_plugins(),
+            Some(&cosmic_plugins()),
         );
         assert_eq!(p.panel.anchor, Anchor::Bottom);
         assert!(p.dock.is_none());
-        assert_eq!(p.plugins.center[0], APP_LIST);
+        assert_eq!(p.plugins.as_ref().unwrap().center[0], APP_LIST);
 
         // BA3 (D3) : îlot flottant arrondi.
-        let p = plan(&look(LauncherStyle::Spectre, None), &cosmic_plugins());
+        let p = plan(&look(LauncherStyle::Spectre, None), Some(&cosmic_plugins()));
         assert!(!p.panel.expand_to_edges && p.panel.anchor_gap);
         assert_eq!(p.panel.border_radius, 160);
 
         let p = plan(
             &look(LauncherStyle::Strata, Some(BarLayout::SideDock)),
-            &cosmic_plugins(),
+            Some(&cosmic_plugins()),
         );
         assert_eq!(p.dock.unwrap().anchor, Anchor::Left);
 
         let p = plan(
             &look(LauncherStyle::Strata, Some(BarLayout::Hidden)),
-            &cosmic_plugins(),
+            Some(&cosmic_plugins()),
         );
         assert_eq!(p.panel.autohide, AutoHide::Always);
         assert_eq!(p.dock.unwrap().autohide, AutoHide::Always);
+    }
+
+    #[test]
+    fn leaving_single_bar_takes_the_app_list_back() {
+        let ba2 = plan(
+            &look(LauncherStyle::Strata, Some(BarLayout::SingleBottom)),
+            Some(&cosmic_plugins()),
+        );
+        let back = plan(&look(LauncherStyle::Matrix, None), ba2.plugins.as_ref());
+        let center = back.plugins.unwrap().center;
+        assert!(!center.iter().any(|p| p == APP_LIST), "{center:?}");
     }
 
     #[test]
@@ -306,12 +337,12 @@ mod tests {
         let mut l = look(LauncherStyle::Index, None);
         assert_eq!(l.bar, BarLayout::SingleBottom);
         assert_eq!(
-            plan(&l, &Plugins::default()).panel.background,
+            plan(&l, None).panel.background,
             Background::Color(rgb(Rgba::rgb(0x1238FF)))
         );
         l.state_color = Some(Rgba::rgb(0xE5302A));
         assert_eq!(
-            plan(&l, &Plugins::default()).panel.background,
+            plan(&l, None).panel.background,
             Background::Color(rgb(Rgba::rgb(0xE5302A)))
         );
     }
@@ -319,18 +350,18 @@ mod tests {
     #[test]
     fn state_pill_is_added_once_and_removed_when_not_chosen() {
         let l = look(LauncherStyle::Strata, None);
-        let p = plan(&l, &cosmic_plugins());
-        assert_eq!(p.plugins.right[0], STATE_APPLET);
-        assert_eq!(
-            p.plugins.left,
-            cosmic_plugins().left,
-            "le reste ne bouge pas"
-        );
-        let again = plan(&l, &p.plugins);
+        let p = plan(&l, Some(&cosmic_plugins()));
+        let plugins = p.plugins.clone().unwrap();
+        assert_eq!(plugins.right[0], STATE_APPLET);
+        assert_eq!(plugins.left, cosmic_plugins().left, "le reste ne bouge pas");
+        let again = plan(&l, Some(&plugins));
         assert_eq!(again.plugins, p.plugins, "pas de doublon");
         let mut no_pill = l.clone();
         no_pill.signals.clear();
-        assert_eq!(plan(&no_pill, &p.plugins).plugins, cosmic_plugins());
+        assert_eq!(
+            plan(&no_pill, Some(&plugins)).plugins,
+            Some(cosmic_plugins())
+        );
     }
 
     #[test]
@@ -340,7 +371,7 @@ mod tests {
         let home = root.join("config");
         let p = plan(
             &look(LauncherStyle::Strata, Some(BarLayout::SingleBottom)),
-            &cosmic_plugins(),
+            Some(&cosmic_plugins()),
         );
         write(&p, &home).unwrap();
         let read = |id: &str, key: &str| {
@@ -352,6 +383,28 @@ mod tests {
         assert!(read(PANELS, "entries").contains("\"Panel\""));
         assert!(!read(PANELS, "entries").contains("Dock"));
         assert_eq!(current_plugins(&home), p.plugins, "relu tel qu'écrit");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn unknown_applets_are_left_alone() {
+        // Ni centre ni ailes (ou l'un des deux seulement) : on ne sait pas, rien n'est écrit.
+        assert_eq!(plugins_from(None, None), None);
+        assert_eq!(plugins_from(Some(vec![]), None), None);
+        assert_eq!(plugins_from(None, Some((vec![], vec![]))), None);
+        let root = std::env::temp_dir().join(format!("phasma-panel-vide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("config");
+        let p = plan(&look(LauncherStyle::Strata, None), None);
+        assert_eq!(p.plugins, None);
+        write(&p, &home).unwrap();
+        let dir = home.join(format!("cosmic/{PANEL}/v1"));
+        assert!(dir.join("anchor").exists(), "la barre est réglée");
+        assert!(
+            !dir.join("plugins_center").exists(),
+            "ses applets ne sont pas écrasés"
+        );
+        assert!(!dir.join("plugins_wings").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
