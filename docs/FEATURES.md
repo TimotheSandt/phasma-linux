@@ -26,4 +26,4 @@
 | LNX-76 | Screen States au bureau : bords teintés SS3, éditeur SS4, navigation PX3 | L7 | Partiel (SS3, PX3 et l'éditeur SS4 testés sous sway ; pas encore vus sous COSMIC, G-23) |
 | LNX-77 | Parallax des pages et des états (fond agrandi, couches à vitesses différentes) | L7 | Partiel (PX1, PX3 et MB5 testés sous sway ; pas encore vu sous COSMIC, G-24) |
 | LNX-78 | Veille en courbes de niveau VR2, démarrage Plymouth VR3 | L7 | Partiel (veille testée sous sway, à la demande et après une minute sans activité ; thème Plymouth installé dans l'image mais jamais vu au démarrage, G-25) |
-| LNX-79 | Animations des surfaces PHASMA MB1 à MB5, cadre des apps PHASMA FE2 et FE4 | L7 | Absent |
+| LNX-79 | Animations des surfaces PHASMA MB1 à MB5, cadre des apps PHASMA FE2 et FE4 | L7 | Partiel (ouverture et fermeture du lanceur et du tableau de bord, et cadres de l'éditeur, testés sous sway ; pas encore vus sous COSMIC, G-26) |
