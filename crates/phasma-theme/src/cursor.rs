@@ -313,6 +313,13 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = icons.join(THEME);
+    // Même style, même accent : le thème en place est déjà le bon.
+    let index = index_theme(style, accent);
+    if dir.join("cursors").is_dir()
+        && std::fs::read_to_string(dir.join("index.theme")).is_ok_and(|t| t == index)
+    {
+        return Ok(dir);
+    }
     let tmp = icons.join(format!(".{THEME}.{}.{n}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let result = fill_theme(&tmp, style, accent).and_then(|()| swap_in(&tmp, &dir));
@@ -325,20 +332,23 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
 /// Remplace `dir` par `tmp`. Un autre écrivain peut poser le sien entre l'effacement et le
 /// renommage : on réessaie (le dernier arrivé gagne).
 fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
+    // L'ancien thème part sous un nom à lui, puis le nouveau prend sa place : un curseur chargé
+    // à ce moment ne manque le thème que le temps d'un renommage. Un autre écrivain peut
+    // remettre un thème entre les deux : on recommence.
+    let old = tmp.with_extension("old");
     let mut last = None;
     for _ in 0..8 {
-        if dir.exists() {
-            match std::fs::remove_dir_all(dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                // Fichier effacé par l'autre écrivain pendant le parcours : on recommence.
-                Err(e) => {
-                    last = Some(e);
-                    continue;
-                }
+        match std::fs::rename(dir, &old) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                last = Some(e);
+                continue;
             }
         }
-        match std::fs::rename(tmp, dir) {
+        let placed = std::fs::rename(tmp, dir);
+        let _ = std::fs::remove_dir_all(&old);
+        match placed {
             Ok(()) => return Ok(()),
             Err(e) => last = Some(e),
         }
@@ -347,18 +357,20 @@ fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
 }
 
 /// Écrit le thème complet dans `tmp`.
+/// `index.theme` du thème : nomme la forme et l'accent, ce qui permet de savoir si le thème en
+/// place est déjà le bon.
+fn index_theme(style: CursorStyle, accent: Rgba) -> String {
+    format!(
+        "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA, accent {accent} (écrits par PHASMA)\nInherits=Adwaita\n",
+        style.code(),
+        style.label()
+    )
+}
+
 fn fill_theme(tmp: &Path, style: CursorStyle, accent: Rgba) -> Result<(), String> {
     let cursors = tmp.join("cursors");
     std::fs::create_dir_all(&cursors).map_err(|e| at(&cursors, &e))?;
-    std::fs::write(
-        tmp.join("index.theme"),
-        format!(
-            "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA (écrits par PHASMA)\nInherits=Adwaita\n",
-            style.code(),
-            style.label()
-        ),
-    )
-    .map_err(|e| at(tmp, &e))?;
+    std::fs::write(tmp.join("index.theme"), index_theme(style, accent)).map_err(|e| at(tmp, &e))?;
     for shape in Shape::ALL {
         let names = shape.names();
         let file = cursors.join(names[0]);
