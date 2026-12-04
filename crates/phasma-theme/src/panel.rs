@@ -78,10 +78,9 @@ fn rgb(c: Rgba) -> [f32; 3] {
     [r, g, b]
 }
 
-/// Barre et dock pour `look`, à partir des applets actuels de la barre.
-/// Plan d'après le style et les applets actuels. Sans applets connus (`None` : ni réglage de
-/// l'utilisateur ni réglage livré avec COSMIC), la liste des applets n'est pas touchée : l'écrire
-/// vide retirerait tous les applets de la barre.
+/// Barre et dock pour `look`, à partir des applets actuels de la barre. Sans applets connus
+/// (`None` : ni réglage de l'utilisateur ni réglage livré avec COSMIC), la liste des applets
+/// n'est pas touchée : l'écrire vide retirerait tous les applets de la barre.
 pub fn plan(look: &Look, current: Option<&Plugins>) -> PanelPlan {
     let t = &look.tokens;
     let (background, opacity) = match t.bar_look {
