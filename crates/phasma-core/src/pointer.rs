@@ -5,7 +5,10 @@
 //! du pointeur au fond, en datagrammes texte sur un socket Unix de `$XDG_RUNTIME_DIR` :
 //! - `P <écran> <x> <y> <largeur> <hauteur>` : pointeur en (x, y) sur une surface de cette taille
 //!   (pixels logiques) posée sur l'écran nommé (`eDP-1`…) ;
-//! - `L <écran>` : le pointeur a quitté le bureau de cet écran.
+//! - `L <écran>` : le pointeur a quitté le bureau de cet écran ;
+//! - `V <écran> <x> <y>` : place de la page montrée (LNX-77), de -1 à 1 sur chaque axe :
+//!   première à dernière page à l'horizontale, accueil puis états à la verticale (PX3). Le fond
+//!   fait glisser ses couches à des vitesses différentes vers cette place.
 //!
 //! Pur : format des messages et chemin du socket.
 
@@ -25,6 +28,11 @@ pub enum PointerMessage {
     },
     Left {
         output: String,
+    },
+    View {
+        output: String,
+        x: f64,
+        y: f64,
     },
 }
 
@@ -46,6 +54,7 @@ impl PointerMessage {
                 height,
             } => format!("P {} {x:.1} {y:.1} {width:.1} {height:.1}", clean(output)),
             Self::Left { output } => format!("L {}", clean(output)),
+            Self::View { output, x, y } => format!("V {} {x:.4} {y:.4}", clean(output)),
         }
     }
 
@@ -71,6 +80,13 @@ impl PointerMessage {
                 }
             }
             "L" => Self::Left { output },
+            "V" => {
+                let (x, y) = (num()?, num()?);
+                if x.abs() > 1.0 || y.abs() > 1.0 {
+                    return None;
+                }
+                Self::View { output, x, y }
+            }
             _ => return None,
         };
         parts.next().is_none().then_some(msg)
@@ -89,6 +105,20 @@ fn clean(output: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_round_trip_and_bounds() {
+        let m = PointerMessage::View {
+            output: "eDP-1".into(),
+            x: -0.5,
+            y: 1.0,
+        };
+        assert_eq!(m.encode(), "V eDP-1 -0.5000 1.0000");
+        assert_eq!(PointerMessage::decode(&m.encode()), Some(m));
+        assert_eq!(PointerMessage::decode("V eDP-1 1.5 0"), None);
+        assert_eq!(PointerMessage::decode("V eDP-1 0"), None);
+        assert_eq!(PointerMessage::decode("V eDP-1 0 0 0"), None);
+    }
 
     #[test]
     fn round_trip() {

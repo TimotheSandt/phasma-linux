@@ -14,6 +14,11 @@ pub struct ParallaxConfig {
     pub background_share: f32,
     /// Constante de temps du lissage, en secondes (plus grand = plus doux).
     pub smoothing_s: f32,
+    /// Glissement du premier plan d'une extrémité à l'autre des pages, en pixels, de part et
+    /// d'autre du centre (LNX-77) : le fond est agrandi d'autant.
+    pub page_travel_px: f32,
+    /// Constante de temps du glissement de page, en secondes.
+    pub page_smoothing_s: f32,
 }
 
 impl Default for ParallaxConfig {
@@ -22,6 +27,8 @@ impl Default for ParallaxConfig {
             max_offset_px: 24.0,
             background_share: 0.15,
             smoothing_s: 0.25,
+            page_travel_px: 48.0,
+            page_smoothing_s: 0.4,
         }
     }
 }
@@ -47,9 +54,21 @@ impl ParallaxConfig {
             .collect()
     }
 
-    /// Marge à ajouter autour de l'image pour qu'aucun bord ne soit visible au décalage maximal.
+    /// Décalages des couches pour la place de la page `view` (`[-1, 1]²`, centre = (0, 0)) : le
+    /// premier plan glisse le plus, à l'opposé du sens de la navigation, le fond le moins.
+    pub fn page_offsets(&self, view: (f32, f32), n: usize) -> Vec<(f32, f32)> {
+        (0..n)
+            .map(|i| {
+                let k = -self.page_travel_px * self.layer_factor(i, n);
+                (view.0 * k, view.1 * k)
+            })
+            .collect()
+    }
+
+    /// Marge à ajouter autour de l'image pour qu'aucun bord ne soit visible au décalage maximal
+    /// (pointeur et page ensemble).
     pub fn overscan_px(&self) -> u32 {
-        self.max_offset_px.ceil() as u32
+        (self.max_offset_px + self.page_travel_px).ceil() as u32
     }
 }
 
@@ -96,6 +115,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pages_slide_layers_at_different_speeds() {
+        let cfg = ParallaxConfig::default();
+        let o = cfg.page_offsets((1.0, -1.0), 3);
+        // Dernière page : le premier plan glisse à gauche de toute sa course, le fond moins.
+        assert_eq!(o[2], (-cfg.page_travel_px, cfg.page_travel_px));
+        assert!(o[0].0.abs() < o[1].0.abs() && o[1].0.abs() < o[2].0.abs());
+        assert_eq!(cfg.page_offsets((0.0, 0.0), 3), vec![(0.0, 0.0); 3]);
+        // La marge couvre le pointeur et la page au maximum en même temps.
+        assert!(cfg.overscan_px() as f32 >= cfg.max_offset_px + cfg.page_travel_px);
+    }
+
+    #[test]
     fn foreground_moves_most_and_opposite_to_pointer() {
         let cfg = ParallaxConfig::default();
         let o = cfg.offsets((1.0, -0.5), 4);
@@ -109,7 +140,8 @@ mod tests {
                 .iter()
                 .all(|(x, y)| *x == 0.0 && *y == 0.0)
         );
-        assert_eq!(cfg.overscan_px(), 24);
+        // Marge : pointeur (24 px) et glissement des pages (48 px, LNX-77).
+        assert_eq!(cfg.overscan_px(), 72);
     }
 
     #[test]

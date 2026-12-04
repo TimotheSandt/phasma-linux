@@ -79,6 +79,8 @@ struct Surface {
     size: Size,
     pager: WheelPager,
     mode: Mode,
+    /// Place de la page envoyée au fond (LNX-77), pour ne l'envoyer qu'au changement.
+    view_sent: Option<(f64, f64)>,
 }
 
 /// Une page à gauche de l'accueil : l'état actif en mode « à gauche », ou un état en pause.
@@ -205,6 +207,38 @@ impl HomeApp {
         if let Some((sock, path)) = &self.socket {
             // Fond absent ou occupé : on perd le message, sans gêner l'accueil.
             let _ = sock.send_to(msg.encode().as_bytes(), path);
+        }
+    }
+
+    /// Dit au fond quelle page chaque écran montre (LNX-77), quand elle change : il fait glisser
+    /// ses couches. Avec MB5 (ou « réduire les animations »), le fond reste centré.
+    fn sync_view(&mut self) {
+        let left_count = self.left_pages().len();
+        let pages = if self.replacing_state().is_some() {
+            1
+        } else {
+            self.home.pages.len()
+        };
+        let spaces = self.look.parallax == Parallax::Spaces;
+        let still = self.look.motion == phasma_core::style::Motion::Sober;
+        let mut out = Vec::new();
+        for s in self.surfaces.values_mut() {
+            let view = if still {
+                (0.0, 0.0)
+            } else {
+                model::view_fraction(s.left, s.page, left_count, pages, spaces)
+            };
+            if s.view_sent != Some(view) {
+                s.view_sent = Some(view);
+                out.push(PointerMessage::View {
+                    output: s.name.clone(),
+                    x: view.0,
+                    y: view.1,
+                });
+            }
+        }
+        for m in out {
+            self.send(&m);
         }
     }
 
@@ -689,6 +723,7 @@ impl HomeApp {
                         page: self.home.home,
                         size: Size::ZERO,
                         pager: WheelPager::default(),
+                        view_sent: None,
                         mode: Mode::Normal,
                         left: 0,
                     },
@@ -874,7 +909,14 @@ impl cosmic::Application for HomeApp {
 
     fn update(&mut self, message: Message) -> cosmic::app::Task<Message> {
         let before = self.engine.active.clone();
+        if matches!(message, Message::Tick) {
+            // Le fond a pu redémarrer : on lui redit où on en est.
+            for s in self.surfaces.values_mut() {
+                s.view_sent = None;
+            }
+        }
         let task = self.handle(message);
+        self.sync_view();
         cosmic::app::Task::batch([
             task,
             self.announce_change(before.as_ref()),
