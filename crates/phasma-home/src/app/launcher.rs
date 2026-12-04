@@ -57,7 +57,8 @@ pub(super) fn key_of(key: &keyboard::Key) -> Option<Key> {
     }
 }
 
-/// Flux des demandes reçues sur la socket du lanceur (touche Super). `&PathBuf` : imposé par
+/// Flux des demandes reçues sur la socket du lanceur (touche Super, et Super + W pour le
+/// tableau de bord). `&PathBuf` : imposé par
 /// `Subscription::run_with`.
 #[allow(clippy::ptr_arg)]
 pub(super) fn requests(
@@ -79,13 +80,19 @@ pub(super) fn requests(
             };
             let mut buf = [0u8; 64];
             while let Ok(n) = sock.recv(&mut buf) {
-                if &buf[..n] == phasma_core::launcher::TOGGLE && tx.unbounded_send(()).is_err() {
+                let msg = match &buf[..n] {
+                    m if m == phasma_core::launcher::TOGGLE => Message::ToggleLauncher,
+                    // Super + W, même socket (LNX-75).
+                    m if m == phasma_core::launcher::DASHBOARD => Message::ToggleDashboard,
+                    _ => continue,
+                };
+                if tx.unbounded_send(msg).is_err() {
                     break;
                 }
             }
         });
-        while rx.next().await.is_some() {
-            let _ = out.send(Message::ToggleLauncher).await;
+        while let Some(msg) = rx.next().await {
+            let _ = out.send(msg).await;
         }
     })
 }
