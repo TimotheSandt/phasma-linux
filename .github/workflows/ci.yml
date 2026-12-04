@@ -85,6 +85,8 @@ jobs:
         run: scripts/test-veille-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/veille"
       - name: Thème de démarrage Plymouth (VR3 : couches, script, installation dans l'image)
         run: scripts/test-demarrage.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/demarrage"
+      - name: Animations MB1 à MB5 et cadres FE2, FE4 sur sway sans écran
+        run: scripts/test-animations-sway.sh target/debug "$RUNNER_TEMP/demo/animations"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4

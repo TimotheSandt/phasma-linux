@@ -16,6 +16,13 @@
 //! - `sombre <capture.png>` : affiche « <part de pixels noirs> <pixels allumés> » (noir : toutes
 //!   les composantes sous 12 ; allumé : une composante au-dessus de 60), pour la veille
 //!   (`scripts/test-veille-sway.sh`).
+//! - `centre <capture.png> <#fond>` : affiche « <pixels> <y moyen> » des pixels qui ne sont pas
+//!   de la couleur du fond (à 6 près), pour suivre une surface qui monte
+//!   (`scripts/test-animations-sway.sh`).
+//! - `centre-couleur <capture.png> <#RRGGBB>` : affiche « <pixels> <y moyen> » des pixels de
+//!   cette couleur (à 6 près).
+//! - `zone <capture.png> <#RRGGBB> <x0> <y0> <x1> <y1>` : affiche le nombre de pixels de cette
+//!   couleur (à 6 près) dans le rectangle.
 
 use std::process::ExitCode;
 
@@ -79,17 +86,22 @@ fn parallax(paths: &[&str]) -> Result<(), String> {
 }
 
 /// Nombre de pixels proches de `hex` (`#RRGGBB`).
-fn count_color(img: &RgbImage, hex: &str, tol: u8) -> Result<usize, String> {
+fn parse_hex(hex: &str) -> Result<[u8; 3], String> {
     let h = hex.trim_start_matches('#');
     let v = u32::from_str_radix(h, 16)
         .ok()
         .filter(|_| h.len() == 6)
         .ok_or_else(|| format!("couleur « {hex} » : #RRGGBB"))?;
-    let want = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
-    Ok(img
-        .pixels()
-        .filter(|p| p.0.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= tol))
-        .count())
+    Ok([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+}
+
+fn close(p: [u8; 3], want: [u8; 3], tol: u8) -> bool {
+    p.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= tol)
+}
+
+fn count_color(img: &RgbImage, hex: &str, tol: u8) -> Result<usize, String> {
+    let want = parse_hex(hex)?;
+    Ok(img.pixels().filter(|p| close(p.0, want, tol)).count())
 }
 
 fn color(path: &str, hex: &str, min: &str, tol: Option<&str>) -> Result<(), String> {
@@ -143,6 +155,32 @@ fn main() -> ExitCode {
             println!("#{:02X}{:02X}{:02X}", p[0], p[1], p[2]);
             Ok(())
         }),
+        ["centre" | "centre-couleur", path, hex] => open(path).and_then(|img| {
+            let want = parse_hex(hex)?;
+            let matching = args[0] == "centre-couleur";
+            let (mut n, mut sy) = (0u64, 0u64);
+            for (_, y, p) in img.enumerate_pixels() {
+                if close(p.0, want, 6) == matching {
+                    n += 1;
+                    sy += u64::from(y);
+                }
+            }
+            println!("{n} {}", sy.checked_div(n).unwrap_or(0));
+            Ok(())
+        }),
+        ["zone", path, hex, x0, y0, x1, y1] => open(path).and_then(|img| {
+            let want = parse_hex(hex)?;
+            let at = |v: &str| v.parse::<u32>().map_err(|e| format!("{v} : {e}"));
+            let (x0, y0, x1, y1) = (at(x0)?, at(y0)?, at(x1)?, at(y1)?);
+            let n = img
+                .enumerate_pixels()
+                .filter(|(x, y, p)| {
+                    (x0..x1).contains(x) && (y0..y1).contains(y) && close(p.0, want, 6)
+                })
+                .count();
+            println!("{n}");
+            Ok(())
+        }),
         ["sombre", path] => open(path).map(|img| {
             let total = (img.width() * img.height()).max(1) as f32;
             let black = img.pixels().filter(|p| p.0.iter().all(|&c| c < 12)).count();
@@ -150,7 +188,7 @@ fn main() -> ExitCode {
             println!("{:.3} {lit}", black as f32 / total);
         }),
         _ => Err(
-            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol] | ecart <png> <png> | pixel <png> <x> <y> | sombre <png>"
+            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol] | ecart <png> <png> | pixel <png> <x> <y> | sombre <png> | centre <png> <#fond> | centre-couleur <png> <#RRGGBB> | zone <png> <#RRGGBB> <x0> <y0> <x1> <y1>"
                 .into(),
         ),
     };
