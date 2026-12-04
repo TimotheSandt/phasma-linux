@@ -83,7 +83,8 @@ const USAGE: &str = "Usage :
       widget-look (WS1 à WS5), motion (MB1 à MB5), signals (SS1,SS2,SS3), dashboard,
       reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.
       Avec cosmic on (défaut), le thème de COSMIC suit le style ; cosmic off remet les réglages
-      de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant).
+      de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant) : un réglage
+      changé dans COSMIC entre-temps (thème, barre) est perdu.
   phasma-shell style apply
       Applique tout de suite le style retenu à COSMIC (ou remet ses réglages si cosmic off).";
 
