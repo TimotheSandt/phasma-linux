@@ -1,10 +1,12 @@
-//! Le style PHASMA appliqué à COSMIC (LNX-71) : on écrit les réglages que COSMIC sait lire
-//! (thème clair ou sombre, accent, arrondis, verre, liseré de la fenêtre active, fond des apps,
-//! police), exactement comme le fait `cosmic-settings`, sans modifier COSMIC (Q-07).
+//! Le style PHASMA appliqué à COSMIC (LNX-71, LNX-72) : on écrit les réglages que COSMIC sait
+//! lire (thème clair ou sombre, accent, arrondis, verre, liseré de la fenêtre active, fond des
+//! apps, police ; place et aspect de la barre et du dock), exactement comme le font
+//! `cosmic-settings` et `cosmic-panel`, sans modifier COSMIC (Q-07).
 //!
 //! Avant la première écriture, les réglages de l'utilisateur sont copiés tels quels
 //! ([`snapshot`]) ; `restore` les remet à l'identique.
 
+pub mod panel;
 pub mod snapshot;
 pub mod theme;
 
@@ -54,11 +56,18 @@ pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, St
     let backup = backup_dir().ok_or("dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)")?;
     if enabled {
         let a = theme::apply(look, &home, &backup)?;
+        let p = panel::apply(look, &home, &backup)?;
         Ok(format!(
-            "COSMIC : thème {} au style {}, accent {}{}",
+            "COSMIC : thème {} au style {}, accent {}, barre {} ({}){}",
             if a.light { "clair" } else { "sombre" },
             look.tokens.style.label(),
             a.accent,
+            look.bar.code(),
+            if p.dock.is_some() {
+                "avec dock"
+            } else {
+                "sans dock"
+            },
             if a.saved {
                 format!(" (réglages d'avant gardés dans {})", backup.display())
             } else {
