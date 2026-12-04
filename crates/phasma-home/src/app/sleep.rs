@@ -178,6 +178,8 @@ impl HomeApp {
     /// l'ouverture.
     pub(super) fn close_sleep(&mut self, from_input: bool) -> cosmic::app::Task<Message> {
         let grace = Duration::from_millis(phasma_core::sleep::GRACE_MS);
+        // Sans animation (LNX-79) : la veille dessine une grande image, chaque image d'un fondu
+        // coûterait cher.
         match &self.sleep {
             Some(s) if from_input && s.opened.elapsed() < grace => cosmic::app::Task::none(),
             Some(_) => {
@@ -189,13 +191,19 @@ impl HomeApp {
     }
 
     pub(super) fn sleep_view(&self) -> Element<'_, Message> {
-        let ink = look::color(self.look.sleep_ink());
+        let opacity = self.vlook().opacity;
+        let ink = look::color(self.vlook().sleep_ink());
+        // L'encre de D4 et D5 est fixe : le fondu passe par son alpha.
+        let ink = Color {
+            a: ink.a.min(opacity),
+            ..ink
+        };
         let now = chrono::Local::now();
         let clock = text(format!("{:02}:{:02}", now.hour(), now.minute()))
             .size(128)
             .font(cosmic::font::Font {
                 weight: cosmic::iced::font::Weight::ExtraLight,
-                ..look::display_font(self.look.typeface, false)
+                ..look::display_font(self.vlook().typeface, false)
             })
             .class(cosmic::theme::Text::Color(ink));
         let date = text(format!(
@@ -218,6 +226,7 @@ impl HomeApp {
         if let Some(h) = self.sleep.as_ref().and_then(|s| s.contours.clone()) {
             layers = layers.push(
                 widget::image(h)
+                    .opacity(opacity)
                     .content_fit(cosmic::iced::ContentFit::Cover)
                     .width(Length::Fill)
                     .height(Length::Fill),
@@ -226,9 +235,17 @@ impl HomeApp {
         let screen = container(layers.push(middle))
             .width(Length::Fill)
             .height(Length::Fill)
-            .class(cosmic::theme::Container::custom(|_| container::Style {
-                background: Some(Color::BLACK.into()),
-                ..Default::default()
+            .class(cosmic::theme::Container::custom(move |_| {
+                container::Style {
+                    background: Some(
+                        Color {
+                            a: opacity,
+                            ..Color::BLACK
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }
             }));
         widget::mouse_area(screen)
             .on_press(Message::WakeUp)

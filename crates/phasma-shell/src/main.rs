@@ -873,14 +873,17 @@ fn states_editor(open: Option<&str>) -> Result<(), String> {
     use std::sync::Arc;
     let dir = states_store::states_dir()
         .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
-    let (d1, d2, d3, d4) = (dir.clone(), dir.clone(), dir.clone(), dir);
+    let (d1, d2, d3, d4) = (dir.clone(), dir.clone(), dir.clone(), dir.clone());
+    let look = load_style().look();
     phasma_home::editor::run(phasma_home::editor::EditorFlags {
         load: Arc::new(move || states_store::load_all(&d1).0.into_values().collect()),
         read: Arc::new(move |id| states_store::read_state(&d2, id)),
         write: Arc::new(move |id, text| states_store::write_state(&d3, id, text)),
         remove: Arc::new(move |id| states_store::remove_state(&d4, id)),
-        accent: load_style().look().accent,
+        accent: look.accent,
         open: open.map(str::to_owned),
+        frame: look.frame,
+        dir,
     })
 }
 

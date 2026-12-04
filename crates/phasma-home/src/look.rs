@@ -9,9 +9,10 @@ pub fn color(c: Rgba) -> Color {
     Color::from_rgba(r, g, b, a)
 }
 
-fn with_alpha(c: Rgba, a: f32) -> Color {
+/// `c` à l'opacité `a`, multipliée par celle du style (animations, LNX-79).
+fn with_alpha(look: &Look, c: Rgba, a: f32) -> Color {
     let mut out = color(c);
-    out.a = a;
+    out.a = a * look.opacity;
     out
 }
 
@@ -39,9 +40,14 @@ pub fn card_style(look: &Look, readable: bool) -> container::Style {
     let (background, border) = match look.widget_look {
         WidgetLook::Card => (Some(color(t.surface)), Border::default()),
         WidgetLook::Glass => (
-            Some(with_alpha(t.surface, t.surface.to_f32()[3].max(0.16))),
+            Some({
+                // L'alpha de `surface` porte déjà l'opacité du style.
+                let mut c = color(t.surface);
+                c.a = c.a.max(0.16 * look.opacity);
+                c
+            }),
             Border {
-                color: with_alpha(t.ink, 0.18),
+                color: with_alpha(look, t.ink, 0.18),
                 width: 1.0,
                 radius: 0.0.into(),
             },
@@ -58,7 +64,7 @@ pub fn card_style(look: &Look, readable: bool) -> container::Style {
     };
     let background = match (background, readable) {
         (Some(b), _) => Some(b),
-        (None, true) => Some(with_alpha(t.background, 0.82)),
+        (None, true) => Some(with_alpha(look, t.background, 0.82)),
         (None, false) => None,
     };
     container::Style {
@@ -71,7 +77,7 @@ pub fn card_style(look: &Look, readable: bool) -> container::Style {
         // Sans fond, une ombre sous le texte le garde lisible sur l'image.
         shadow: if background.is_none() {
             Shadow {
-                color: Color::from_rgba(0.0, 0.0, 0.0, 0.55),
+                color: Color::from_rgba(0.0, 0.0, 0.0, 0.55 * look.opacity),
                 offset: Vector::new(0.0, 1.0),
                 blur_radius: 6.0,
             }
@@ -86,7 +92,7 @@ pub fn card_style(look: &Look, readable: bool) -> container::Style {
 pub fn label_style(look: &Look) -> container::Style {
     let t = &look.tokens;
     container::Style {
-        background: Some(Background::Color(with_alpha(t.background, 0.55))),
+        background: Some(Background::Color(with_alpha(look, t.background, 0.55))),
         text_color: Some(color(t.ink)),
         border: Border {
             radius: (f32::from(look.radius) / 2.0).into(),
@@ -100,7 +106,7 @@ pub fn label_style(look: &Look) -> container::Style {
 pub fn panel_style(look: &Look, alpha: f32) -> container::Style {
     let t = &look.tokens;
     container::Style {
-        background: Some(Background::Color(with_alpha(t.background, alpha))),
+        background: Some(Background::Color(with_alpha(look, t.background, alpha))),
         text_color: Some(color(t.ink)),
         border: Border {
             radius: f32::from(look.radius).into(),
@@ -114,7 +120,7 @@ pub fn panel_style(look: &Look, alpha: f32) -> container::Style {
 /// Ligne choisie au clavier dans le lanceur : l'accent, voilé.
 pub fn selected_style(look: &Look) -> container::Style {
     container::Style {
-        background: Some(Background::Color(with_alpha(look.accent, 0.28))),
+        background: Some(Background::Color(with_alpha(look, look.accent, 0.28))),
         border: Border {
             radius: (f32::from(look.radius) / 2.0).into(),
             color: color(look.accent),

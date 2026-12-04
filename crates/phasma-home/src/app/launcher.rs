@@ -129,6 +129,14 @@ const FR_MONTHS: [&str; 12] = [
 
 impl HomeApp {
     pub(super) fn toggle_launcher(&mut self) -> cosmic::app::Task<Message> {
+        // Rouvert pendant sa fermeture : l'ancien s'en va tout de suite, un nouveau s'ouvre.
+        let mut gone = cosmic::app::Task::none();
+        if self.launcher_leaving()
+            && let Some(old) = self.launcher.take()
+        {
+            self.appear.remove(&old.surface);
+            gone = destroy_layer_surface(old.surface);
+        }
         if self.launcher.is_some() {
             return self.close_launcher();
         }
@@ -147,6 +155,7 @@ impl HomeApp {
             category: None,
             recent,
         });
+        self.appear(surface, self.look.motion, self.dock_distance());
         let open = cosmic::task::message(cosmic::Action::Surface(
             cosmic::surface::action::app_layer_shell(
                 |_| Default::default(),
@@ -166,14 +175,31 @@ impl HomeApp {
                 None,
             ),
         ));
-        cosmic::app::Task::batch([open, focus()])
+        cosmic::app::Task::batch([gone, open, focus()])
     }
 
+    /// Ferme le lanceur en l'animant ; il s'en va à la fin de l'animation.
     pub(super) fn close_launcher(&mut self) -> cosmic::app::Task<Message> {
-        match self.launcher.take() {
-            Some(l) => destroy_layer_surface(l.surface),
-            None => cosmic::app::Task::none(),
+        if let Some(id) = self.launcher.as_ref().map(|l| l.surface) {
+            self.leave(id, self.look.motion);
         }
+        cosmic::app::Task::none()
+    }
+
+    /// Lanceur en train de se fermer : il n'écoute plus.
+    pub(super) fn launcher_leaving(&self) -> bool {
+        self.launcher
+            .as_ref()
+            .is_some_and(|l| self.leaving(l.surface))
+    }
+
+    /// Distance entre le haut des surfaces et le dock, pour MB2 : la hauteur de l'écran.
+    pub(super) fn dock_distance(&self) -> f32 {
+        self.surfaces
+            .values()
+            .map(|s| s.size.height)
+            .fold(0.0, f32::max)
+            .max(600.0)
     }
 
     /// Page d'accueil montrée sur le premier écran (pour « les apps de la page »).
@@ -274,6 +300,9 @@ impl HomeApp {
     }
 
     pub(super) fn launcher_key(&mut self, key: Key) -> cosmic::app::Task<Message> {
+        if self.launcher_leaving() {
+            return cosmic::app::Task::none();
+        }
         let Some(l) = &self.launcher else {
             return cosmic::app::Task::none();
         };
@@ -307,6 +336,9 @@ impl HomeApp {
 
     /// Entrée : le résultat choisi au clavier.
     pub(super) fn launcher_submit(&mut self) -> cosmic::app::Task<Message> {
+        if self.launcher_leaving() {
+            return cosmic::app::Task::none();
+        }
         let pick = self
             .launcher
             .as_ref()
@@ -361,15 +393,14 @@ impl HomeApp {
 
     fn app_icon(&self, id: &str, size: u16) -> Element<'_, Message> {
         match self.tiles.get(id).and_then(|t| t.icon.as_deref()) {
-            Some(p) if p.starts_with('/') => {
-                icon(icon::from_path(PathBuf::from(p))).size(size).into()
-            }
-            Some(name) => icon::from_name(name).size(size).icon().into(),
+            Some(p) if p.starts_with('/') => icon(icon::from_path(PathBuf::from(p))).size(size),
+            Some(name) => icon::from_name(name).size(size).icon(),
             None => icon::from_name("application-x-executable")
                 .size(size)
-                .icon()
-                .into(),
+                .icon(),
         }
+        .opacity(self.vlook().opacity)
+        .into()
     }
 
     /// Titre, détail et icône d'un résultat.
@@ -392,7 +423,7 @@ impl HomeApp {
                     .is_some_and(|a| &a.state_id == id);
                 let color = d
                     .and_then(ScreenStateDef::accent)
-                    .unwrap_or(self.look.accent);
+                    .unwrap_or(self.vlook().accent);
                 (
                     d.map_or_else(|| id.clone(), |d| d.name.clone()),
                     if active {
@@ -436,7 +467,7 @@ impl HomeApp {
         .spacing(12)
         .align_y(Alignment::Center);
         let style = if selected {
-            look::selected_style(&self.look)
+            look::selected_style(self.vlook())
         } else {
             container::Style::default()
         };
@@ -479,7 +510,7 @@ impl HomeApp {
         };
         let backdrop = container::Style {
             background: Some(cosmic::iced::Background::Color(cosmic::iced::Color {
-                a: veil,
+                a: veil * self.vlook().opacity,
                 ..cosmic::iced::Color::BLACK
             })),
             ..Default::default()
@@ -495,7 +526,9 @@ impl HomeApp {
     }
 
     /// Le lanceur lui-même : arrête les clics (sinon ils fermeraient le lanceur).
-    fn shield<'a>(&self, content: Element<'a, Message>) -> Element<'a, Message> {
+    /// Il porte aussi les carrés de MB4.
+    fn shield<'a>(&self, l: &Launcher, content: Element<'a, Message>) -> Element<'a, Message> {
+        let content = self.squares_over(l.surface, content);
         widget::mouse_area(content).on_press(Message::Ignore).into()
     }
 
@@ -508,7 +541,7 @@ impl HomeApp {
         if results.is_empty() {
             list = list.push(container(text("Rien trouvé").size(13)).padding(10));
         }
-        let panel = look::panel_style(&self.look, 0.96);
+        let panel = look::panel_style(self.vlook(), 0.96);
         let boxed = container(
             widget::column::with_capacity(2)
                 .push(self.search_field(l, "Apps, Screen States, pages…"))
@@ -519,7 +552,7 @@ impl HomeApp {
         .width(Length::Fixed(640.0))
         .max_height(520.0)
         .class(cosmic::theme::Container::custom(move |_| panel));
-        container(self.shield(boxed.into()))
+        container(self.shield(l, boxed.into()))
             .center_x(Length::Fill)
             .padding([160, 0, 0, 0])
             .into()
@@ -546,7 +579,7 @@ impl HomeApp {
                 Pick::App(id) if self.tiles.contains_key(id) => {
                     let t = self.tile(id, Some(Message::LauncherPick(p.clone())), None);
                     Some(if i == l.selected {
-                        let style = look::selected_style(&self.look);
+                        let style = look::selected_style(self.vlook());
                         container(t)
                             .class(cosmic::theme::Container::custom(move |_| style))
                             .into()
@@ -564,7 +597,7 @@ impl HomeApp {
             .fold(0.0, f32::max)
             .max(800.0);
         let panel = {
-            let mut s = look::panel_style(&self.look, 0.98);
+            let mut s = look::panel_style(self.vlook(), 0.98);
             s.border = Border::default();
             s
         };
@@ -583,6 +616,7 @@ impl HomeApp {
             )
             .spacing(SPACING);
         self.shield(
+            l,
             container(content)
                 .padding([TOP, 2.0 * SPACING, SPACING, 2.0 * SPACING])
                 .width(Length::Fill)
@@ -594,8 +628,8 @@ impl HomeApp {
 
     /// LA3 : les apps de l'état en grands mots, l'heure et les infos à droite.
     fn index_launcher(&self, l: &Launcher, results: &[Pick]) -> Element<'_, Message> {
-        let font = look::display_font(self.look.typeface, true);
-        let accent = look::color(self.look.accent);
+        let font = look::display_font(self.vlook().typeface, true);
+        let accent = look::color(self.vlook().accent);
         let mut words = widget::column::with_capacity(results.len()).spacing(4);
         for (i, p) in results.iter().enumerate() {
             let (title, _, _) = self.describe_pick(p);
@@ -637,7 +671,7 @@ impl HomeApp {
                 .push(text(states::describe(&d.trigger())).size(12));
         }
         let panel = {
-            let mut s = look::panel_style(&self.look, 0.98);
+            let mut s = look::panel_style(self.vlook(), 0.98);
             s.border = Border::default();
             s
         };
@@ -656,6 +690,7 @@ impl HomeApp {
             )
             .spacing(2.0 * SPACING);
         self.shield(
+            l,
             container(content)
                 .padding([TOP, 3.0 * SPACING, 2.0 * SPACING, 3.0 * SPACING])
                 .width(Length::Fill)
@@ -687,7 +722,7 @@ impl HomeApp {
             }
             list = list.push(self.pick_row(p, i == l.selected));
         }
-        let panel = look::panel_style(&self.look, 0.97);
+        let panel = look::panel_style(self.vlook(), 0.97);
         let menu = container(
             widget::column::with_capacity(2)
                 .push(self.search_field(l, "Chercher"))
@@ -699,8 +734,8 @@ impl HomeApp {
         .height(Length::Fixed(560.0))
         .class(cosmic::theme::Container::custom(move |_| panel));
         // Attaché au coin de la barre : en bas avec BA2, en haut sinon.
-        let bottom = self.look.bar == BarLayout::SingleBottom;
-        container(self.shield(menu.into()))
+        let bottom = self.vlook().bar == BarLayout::SingleBottom;
+        container(self.shield(l, menu.into()))
             .width(Length::Fill)
             .height(Length::Fill)
             .padding(if bottom {

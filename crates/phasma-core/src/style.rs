@@ -378,6 +378,43 @@ coded_enum! {
     }
 }
 
+/// En-tête des fenêtres des apps de PHASMA (LNX-79).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnHeader {
+    /// La barre de titre de COSMIC (FE1, FE3, FE5 : réglées par le thème).
+    Cosmic,
+    /// FE2 : pas de barre ; trois points en haut de la colonne de gauche, le titre dans la page.
+    Dots,
+    /// FE4 : en-tête d'instrument, numéro, titre et chemin en chasse fixe, filet d'accent.
+    Module,
+}
+
+impl WindowFrame {
+    pub fn own_header(self) -> OwnHeader {
+        match self {
+            Self::Frameless => OwnHeader::Dots,
+            Self::Module => OwnHeader::Module,
+            Self::Cosmic | Self::Glass | Self::StateTint => OwnHeader::Cosmic,
+        }
+    }
+}
+
+/// Ligne de l'en-tête FE4 : `01 · ÉTATS · ~/.config/phasma/states` (le dossier personnel
+/// abrégé en `~`).
+pub fn module_header(
+    index: u8,
+    title: &str,
+    path: &std::path::Path,
+    home: Option<&std::path::Path>,
+) -> String {
+    let shown = match home.and_then(|h| path.strip_prefix(h).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    };
+    format!("{index:02} · {} · {shown}", title.to_uppercase())
+}
+
 coded_enum! {
     /// Curseurs (CU1 à CU5), un thème XCursor chacun.
     CursorStyle {
@@ -736,9 +773,42 @@ pub struct Look {
     pub state_color: Option<Rgba>,
     /// Nom de l'état actif, pour la pastille et la teinte des fenêtres.
     pub state_name: Option<String>,
+    /// Opacité des surfaces dessinées avec ce style, 1 hors animation (MB1 à MB5, LNX-79).
+    pub opacity: f32,
+}
+
+impl Rgba {
+    /// La même couleur, `factor` fois plus transparente (0 à 1).
+    pub fn faded(self, factor: f32) -> Self {
+        let a = (f32::from(self.a) * factor.clamp(0.0, 1.0)).round() as u8;
+        self.with_alpha(a)
+    }
 }
 
 impl Look {
+    /// Le même style vu à travers une animation : toutes ses couleurs `opacity` fois plus
+    /// transparentes (LNX-79).
+    pub fn faded(&self, opacity: f32) -> Self {
+        let o = opacity.clamp(0.0, 1.0);
+        let mut out = self.clone();
+        let t = &mut out.tokens;
+        for c in [
+            &mut t.accent,
+            &mut t.on_accent,
+            &mut t.background,
+            &mut t.surface,
+            &mut t.ink,
+            &mut t.muted,
+            &mut t.line,
+        ] {
+            *c = c.faded(o);
+        }
+        out.accent = out.accent.faded(o);
+        out.state_color = out.state_color.map(|c| c.faded(o));
+        out.opacity = self.opacity * o;
+        out
+    }
+
     /// Couleur des courbes de niveau et de l'heure de la veille (VR2) : l'accent, sauf pour les
     /// styles dont l'accent ne se voit pas sur du noir (D4, D5), dessinés en blanc cassé.
     pub fn sleep_ink(&self) -> Rgba {
@@ -800,6 +870,7 @@ impl StyleSettings {
             sleep_after: (self.sleep_after > 0).then_some(self.sleep_after.min(*SLEEP_RANGE.end())),
             state_color: None,
             state_name: None,
+            opacity: 1.0,
             tokens: t,
         }
     }
@@ -945,6 +1016,51 @@ mod tests {
             ..s
         };
         assert_eq!(calm.look().motion, Motion::Sober);
+    }
+
+    #[test]
+    fn phasma_windows_draw_their_own_header_for_fe2_and_fe4() {
+        assert_eq!(WindowFrame::Frameless.own_header(), OwnHeader::Dots);
+        assert_eq!(WindowFrame::Module.own_header(), OwnHeader::Module);
+        for f in [
+            WindowFrame::Cosmic,
+            WindowFrame::Glass,
+            WindowFrame::StateTint,
+        ] {
+            assert_eq!(f.own_header(), OwnHeader::Cosmic);
+        }
+        let home = std::path::Path::new("/home/ana");
+        let p = std::path::Path::new("/home/ana/.config/phasma/states");
+        assert_eq!(
+            module_header(1, "États", p, Some(home)),
+            "01 · ÉTATS · ~/.config/phasma/states"
+        );
+        assert_eq!(module_header(12, "x", home, Some(home)), "12 · X · ~");
+        assert_eq!(
+            module_header(3, "États", std::path::Path::new("/etc/phasma"), Some(home)),
+            "03 · ÉTATS · /etc/phasma"
+        );
+        assert_eq!(
+            module_header(3, "a", p, None),
+            "03 · A · /home/ana/.config/phasma/states"
+        );
+    }
+
+    #[test]
+    fn faded_look_scales_every_color_alpha() {
+        let look = StyleSettings::default().look();
+        assert_eq!(look.opacity, 1.0);
+        let half = look.faded(0.5);
+        assert_eq!(half.opacity, 0.5);
+        assert_eq!(half.tokens.ink.a, 128);
+        assert_eq!(half.tokens.ink.with_alpha(255), look.tokens.ink);
+        assert_eq!(half.accent.a, 128);
+        assert_eq!(half.tokens.background.a, 128);
+        // Fondu d'un fondu : les facteurs se multiplient ; hors bornes, ramené entre 0 et 1.
+        assert_eq!(half.faded(0.5).opacity, 0.25);
+        assert_eq!(look.faded(2.0), look);
+        assert_eq!(look.faded(-1.0).tokens.ink.a, 0);
+        assert_eq!(Rgba::rgb(0x102030).with_alpha(200).faded(0.5).a, 100);
     }
 
     #[test]

@@ -54,10 +54,20 @@ echo "OK touche Super réglée sur le lanceur PHASMA"
 
 # Accent de D2 (#FF7A59) : champ actif et ligne choisie du lanceur ; absent de l'accueil seul.
 check() { "$target/examples/verifier_capture" couleur "$@"; }
-ouvert() { sleep 1.2; grim "$out/$1.png"; check "$out/$1.png" "#FF7A59" 500 6 > /dev/null; }
+# Le lanceur s'ouvre et se ferme en s'animant (LNX-79) : on attend la fin, 6 s au plus.
+ouvert() {
+  for _ in $(seq 12); do
+    sleep 0.5; grim "$out/$1.png"
+    check "$out/$1.png" "#FF7A59" 500 6 > /dev/null 2>&1 && return 0
+  done
+  check "$out/$1.png" "#FF7A59" 500 6 > /dev/null
+}
 ferme() {
-  sleep 1.2; grim "$out/$1.png"
-  if check "$out/$1.png" "#FF7A59" 500 6 > /dev/null 2>&1; then echo "KO lanceur resté ouvert ($1)"; exit 1; fi
+  for _ in $(seq 12); do
+    sleep 0.5; grim "$out/$1.png"
+    check "$out/$1.png" "#FF7A59" 500 6 > /dev/null 2>&1 || return 0
+  done
+  echo "KO lanceur resté ouvert ($1)"; exit 1
 }
 attendu() {
   for _ in $(seq 20); do [ -f "$run/$1" ] && break; sleep 0.25; done

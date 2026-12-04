@@ -26,6 +26,7 @@ use crate::model::{self, WheelPager};
 
 mod edges;
 mod launcher;
+mod motion;
 mod sleep;
 mod widgets;
 use phasma_core::states::{
@@ -154,6 +155,13 @@ struct HomeApp {
     contour_loading: bool,
     /// Taille des surfaces hors accueil (tableau de bord).
     sizes: HashMap<SurfaceId, Size>,
+    /// Surfaces qui s'ouvrent ou se ferment (MB1 à MB5, LNX-79), et leur style fondu.
+    appear: HashMap<SurfaceId, motion::Appear>,
+    faded: HashMap<SurfaceId, Look>,
+    /// `PHASMA_MOTION_SCALE` : animations ralenties.
+    motion_scale: f32,
+    /// Surface dont la vue est en train d'être construite (pour `vlook`).
+    viewing: std::cell::Cell<Option<SurfaceId>>,
     start: Instant,
     error: Option<String>,
 }
@@ -215,6 +223,8 @@ enum Message {
     SleepPointer(Point),
     /// Contours de la veille prêts (ou illisibles).
     ContoursLoaded(Box<Option<sleep::ContourCache>>),
+    /// Une image d'animation (LNX-79).
+    MotionFrame,
 }
 
 impl HomeApp {
@@ -450,7 +460,7 @@ impl HomeApp {
                 widget::column::with_children(vec![
                     text(d.name.clone())
                         .size(32)
-                        .font(look::display_font(self.look.typeface, true))
+                        .font(look::display_font(self.vlook().typeface, true))
                         .into(),
                     text(subtitle).size(13).into(),
                 ])
@@ -487,7 +497,7 @@ impl HomeApp {
         if !cards.is_empty() {
             row = row.push(widget::column::with_children(cards).spacing(SPACING));
         }
-        let style = look::panel_style(&self.look, 0.45);
+        let style = look::panel_style(self.vlook(), 0.45);
         container(widget::column::with_children(vec![header.into(), row.into()]).spacing(SPACING))
             .padding(16)
             .class(cosmic::theme::Container::custom(move |_| style))
@@ -577,7 +587,7 @@ impl HomeApp {
         let mut col = widget::column::with_capacity(6).spacing(4).push(
             text(card.label.clone())
                 .size(15)
-                .font(look::display_font(self.look.typeface, true)),
+                .font(look::display_font(self.vlook().typeface, true)),
         );
         match st.and_then(|s| s.values.as_ref()) {
             Some(reading) => {
@@ -599,7 +609,7 @@ impl HomeApp {
         if let Some(e) = st.and_then(|s| s.error.as_ref()) {
             col = col.push(text(e.clone()).size(11));
         }
-        let style = look::card_style(&self.look, false);
+        let style = look::card_style(self.vlook(), false);
         Some(
             container(col)
                 .padding(12)
@@ -624,7 +634,8 @@ impl HomeApp {
             None => icon::from_name("application-x-executable")
                 .size(ICON)
                 .icon(),
-        };
+        }
+        .opacity(self.vlook().opacity);
         let label = container(
             text(t.name.clone())
                 .size(13)
@@ -633,7 +644,7 @@ impl HomeApp {
         )
         .padding([2, 6])
         .class({
-            let style = look::label_style(&self.look);
+            let style = look::label_style(self.vlook());
             cosmic::theme::Container::custom(move |_| style)
         });
         let mut parts: Vec<Element<'_, Message>> = vec![picture.into(), label.into()];
@@ -716,7 +727,7 @@ impl HomeApp {
             .width(Length::Fill)
             .height(Length::Fill)
             .class({
-                let mut style = look::panel_style(&self.look, 0.6);
+                let mut style = look::panel_style(self.vlook(), 0.6);
                 style.border = Border::default();
                 cosmic::theme::Container::custom(move |_| style)
             })
@@ -854,6 +865,10 @@ impl cosmic::Application for HomeApp {
             contour_cache: None,
             contour_loading: false,
             sizes: HashMap::new(),
+            appear: HashMap::new(),
+            faded: HashMap::new(),
+            motion_scale: motion::time_scale(),
+            viewing: std::cell::Cell::new(None),
             start: Instant::now(),
             error: None,
         };
@@ -924,6 +939,9 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
+        if self.animating() {
+            subs.push(cosmic::iced::time::every(motion::FRAME).map(|_| Message::MotionFrame));
+        }
         if self.dashboard.is_some() {
             subs.push(event::listen_with(|event, _, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
@@ -960,6 +978,16 @@ impl cosmic::Application for HomeApp {
     }
 
     fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
+        // Les vues lisent le style par `vlook` : fondu si cette surface est animée.
+        self.viewing.set(Some(id));
+        let view = self.surface_view(id);
+        self.viewing.set(None);
+        self.shift(id, view)
+    }
+}
+
+impl HomeApp {
+    fn surface_view(&self, id: SurfaceId) -> Element<'_, Message> {
         if let Some(a) = self.announce.as_ref().filter(|a| a.surface == id) {
             return self.announce_view(a);
         }
@@ -1154,8 +1182,13 @@ impl HomeApp {
         if let Some(state) = model::announced(before, self.engine.active.as_ref())
             .filter(|id| wanted && self.state(id).is_some())
         {
-            tasks.push(self.close_announce());
+            // Une autre annonce part tout de suite, sans animation.
+            if let Some(old) = self.announce.take() {
+                self.appear.remove(&old.surface);
+                tasks.push(destroy_layer_surface(old.surface));
+            }
             let surface = SurfaceId::unique();
+            self.appear(surface, self.look.motion, ANNOUNCE_HEIGHT as f32);
             self.announce = Some(Announce {
                 surface,
                 state,
@@ -1187,11 +1220,12 @@ impl HomeApp {
         cosmic::app::Task::batch(tasks)
     }
 
+    /// Ferme l'annonce en l'animant ; elle s'en va à la fin de l'animation.
     fn close_announce(&mut self) -> cosmic::app::Task<Message> {
-        match self.announce.take() {
-            Some(a) => destroy_layer_surface(a.surface),
-            None => cosmic::app::Task::none(),
+        if let Some(id) = self.announce.as_ref().map(|a| a.surface) {
+            self.leave(id, self.look.motion);
         }
+        cosmic::app::Task::none()
     }
 
     /// « <état> démarre », la raison, Annuler (désactive l'état s'il est toujours actif) et OK.
@@ -1199,7 +1233,7 @@ impl HomeApp {
         let Some(d) = self.state(&a.state) else {
             return widget::Space::new().into();
         };
-        let look = &self.look;
+        let look = self.vlook();
         let color = look.state_color.unwrap_or(look.accent);
         let dot = dot(color, 12.0);
         let words = widget::column::with_capacity(2)
@@ -1222,13 +1256,14 @@ impl HomeApp {
             .spacing(12)
             .align_y(Alignment::Center);
         let panel = look::panel_style(look, 0.94);
-        container(row)
+        let panel = container(row)
             .padding([14, 18])
             .width(Length::Fill)
             .height(Length::Fill)
             .align_y(cosmic::iced::alignment::Vertical::Center)
             .class(cosmic::theme::Container::custom(move |_| panel))
-            .into()
+            .into();
+        self.squares_over(a.surface, panel)
     }
 
     fn handle(&mut self, message: Message) -> cosmic::app::Task<Message> {
@@ -1346,6 +1381,7 @@ impl HomeApp {
                 }
             }
             Message::Resized(id, size) => {
+                self.surface_opened(id);
                 if let Some(s) = self.surfaces.get_mut(&id) {
                     s.size = size;
                 } else {
@@ -1399,9 +1435,11 @@ impl HomeApp {
                 }
             }
             Message::CloseAnnounce => return self.close_announce(),
+            Message::MotionFrame => return self.motion_frame(),
             Message::ToggleLauncher => return self.toggle_launcher(),
             Message::LauncherQuery(q) => self.launcher_query(q),
             Message::LauncherSubmit => return self.launcher_submit(),
+            Message::LauncherPick(_) if self.launcher_leaving() => {}
             Message::LauncherPick(p) => return self.pick(p),
             Message::LauncherCategory(c) => self.launcher_category(c),
             Message::LauncherKey(window, k) => {

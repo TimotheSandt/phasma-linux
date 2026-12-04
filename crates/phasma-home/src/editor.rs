@@ -5,10 +5,15 @@
 //! - « Alors » : style imposé (D1 à D5 ou aucun), couleur, priorité, affichage ;
 //! - un aperçu qui suit la saisie.
 //!
+//! Cadre (LNX-79) : la barre de titre de COSMIC, sauf avec FE2 (trois points en haut de la
+//! colonne de gauche, titre dans la page) et FE4 (en-tête d'instrument en chasse fixe, filet
+//! d'accent quand la fenêtre a le focus).
+//!
 //! L'enregistrement réécrit le fichier JSON de l'état en gardant ce que l'éditeur ne connaît
 //! pas (`phasma_core::state_edit`) ; l'accueil relit le dossier dans les 2 s.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use cosmic::app::{Core, Task};
@@ -20,7 +25,7 @@ use phasma_core::states::{
     self, ApiCondition, DisplayMode, OPERATORS, Schedule, ScreenStateDef, StateTrigger, TimeSlot,
     Weekday, format_time, parse_time,
 };
-use phasma_core::style::{LauncherStyle, Rgba};
+use phasma_core::style::{LauncherStyle, OwnHeader, Rgba, WindowFrame};
 
 use crate::look;
 
@@ -43,6 +48,10 @@ pub struct EditorFlags {
     pub accent: Rgba,
     /// État ouvert au démarrage (id), s'il existe.
     pub open: Option<String>,
+    /// Cadre du style retenu (FE1 à FE5).
+    pub frame: WindowFrame,
+    /// Dossier des états, montré dans l'en-tête FE4.
+    pub dir: PathBuf,
 }
 
 pub fn run(flags: EditorFlags) -> Result<(), String> {
@@ -295,6 +304,11 @@ impl Draft {
 #[derive(Debug, Clone)]
 pub enum Message {
     Select(String),
+    /// Cadre FE2 et FE4 : déplacer, réduire, agrandir, fermer la fenêtre.
+    WindowDrag,
+    WindowMinimize,
+    WindowMaximize,
+    WindowClose,
     New,
     Name(String),
     When(When),
@@ -361,7 +375,9 @@ impl cosmic::Application for Editor {
             status: None,
             confirm_delete: false,
         };
-        app.set_header_title("États de PHASMA".into());
+        app.set_header_title(TITLE.into());
+        // FE2 et FE4 : l'éditeur dessine son propre en-tête.
+        app.core.window.show_headerbar = app.flags.frame.own_header() == OwnHeader::Cosmic;
         (app, Task::none())
     }
 
@@ -369,7 +385,14 @@ impl cosmic::Application for Editor {
         if !matches!(message, Message::Delete | Message::ConfirmDelete(_)) {
             self.confirm_delete = false;
         }
+        let window = self.core.main_window_id();
         match message {
+            Message::WindowDrag => return self.core.drag(window),
+            Message::WindowMinimize => return self.core.minimize(window),
+            Message::WindowMaximize => return self.core.toggle_maximize(window),
+            Message::WindowClose => {
+                return window.map_or_else(Task::none, cosmic::iced::window::close);
+            }
             Message::Select(id) => {
                 if let Some(d) = self.states.iter().find(|d| d.id == id) {
                     self.draft = Some(Draft::from_def(d));
@@ -479,13 +502,114 @@ impl cosmic::Application for Editor {
                 .padding(24)
                 .into(),
         };
-        widget::row::with_children(vec![
+        let header = self.flags.frame.own_header();
+        let (list, form) = match header {
+            OwnHeader::Dots => (
+                widget::column::with_children(vec![self.dots(), list]).into(),
+                widget::column::with_children(vec![
+                    container(text(TITLE).size(28).font(cosmic::font::bold()))
+                        .padding([20, 24, 4, 24])
+                        .into(),
+                    form,
+                ])
+                .into(),
+            ),
+            OwnHeader::Cosmic | OwnHeader::Module => (list, form),
+        };
+        let body = widget::row::with_children(vec![
             list,
             widget::divider::vertical::default().into(),
             form,
         ])
         .spacing(0)
-        .height(Length::Fill)
+        .height(Length::Fill);
+        match header {
+            OwnHeader::Module => {
+                widget::column::with_children(vec![self.module_header(), body.into()]).into()
+            }
+            OwnHeader::Cosmic | OwnHeader::Dots => body.into(),
+        }
+    }
+}
+
+const TITLE: &str = "États de PHASMA";
+/// Couleur des points et des signes de fenêtre qui ne sont pas « fermer ».
+const MUTED: u32 = 0x8E8E8E;
+
+impl Editor {
+    /// FE2 : fermer (l'accent), réduire, agrandir, en trois points ; le reste de la bande
+    /// déplace la fenêtre.
+    fn dots(&self) -> Element<'_, Message> {
+        let point = |c: Rgba, msg: Message| -> Element<'_, Message> {
+            button::custom(dot(c, 12.0))
+                .class(cosmic::theme::Button::Icon)
+                .padding(3)
+                .on_press(msg)
+                .into()
+        };
+        let row = widget::row::with_children(vec![
+            point(self.flags.accent, Message::WindowClose),
+            point(Rgba::rgb(MUTED), Message::WindowMinimize),
+            point(Rgba::rgb(MUTED), Message::WindowMaximize),
+        ])
+        .spacing(4);
+        widget::mouse_area(
+            container(row)
+                .padding([12, 14, 4, 14])
+                .width(Length::Fixed(260.0)),
+        )
+        .on_press(Message::WindowDrag)
+        .on_double_click(Message::WindowMaximize)
+        .into()
+    }
+
+    /// FE4 : numéro, titre et chemin en chasse fixe ; filet d'accent sous l'en-tête quand la
+    /// fenêtre a le focus.
+    fn module_header(&self) -> Element<'_, Message> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let line = phasma_core::style::module_header(1, "États", &self.flags.dir, home.as_deref());
+        let sign = |mark: &'static str, msg: Message| -> Element<'_, Message> {
+            button::custom(text(mark).size(14).font(cosmic::font::mono()))
+                .class(cosmic::theme::Button::Text)
+                .padding([2, 8])
+                .on_press(msg)
+                .into()
+        };
+        let bar = widget::row::with_children(vec![
+            text(line)
+                .size(13)
+                .font(cosmic::font::mono())
+                .width(Length::Fill)
+                .into(),
+            sign("—", Message::WindowMinimize),
+            sign("□", Message::WindowMaximize),
+            sign("×", Message::WindowClose),
+        ])
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let focused = self.core.focused_window().is_some()
+            && self.core.focused_window() == self.core.main_window_id();
+        let rule = if focused {
+            self.flags.accent
+        } else {
+            Rgba::rgb(MUTED).with_alpha(90)
+        };
+        widget::column::with_children(vec![
+            widget::mouse_area(container(bar).padding([6, 8, 6, 14]).width(Length::Fill))
+                .on_press(Message::WindowDrag)
+                .on_double_click(Message::WindowMaximize)
+                .into(),
+            container(widget::Space::new())
+                .width(Length::Fill)
+                .height(Length::Fixed(2.0))
+                .class(cosmic::theme::Container::custom(move |_| {
+                    container::Style {
+                        background: Some(Background::Color(look::color(rule))),
+                        ..Default::default()
+                    }
+                }))
+                .into(),
+        ])
         .into()
     }
 }
