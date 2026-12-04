@@ -91,7 +91,13 @@ pub fn read_state(dir: &Path, id: &str) -> Option<String> {
 
 /// Écrit l'état `id` (texte déjà validé par l'éditeur), de façon atomique.
 pub fn write_state(dir: &Path, id: &str, text: &str) -> Result<(), String> {
-    ScreenStateDef::from_json(text)?;
+    let def = ScreenStateDef::from_json(text)?;
+    if def.id != id {
+        return Err(format!(
+            "l'état « {} » ne peut pas s'écrire sous l'id « {id} »",
+            def.id
+        ));
+    }
     write_atomic(&state_file(dir, id)?, text)
 }
 
@@ -167,6 +173,9 @@ mod tests {
         assert!(write_state(&dir, "../x", text).is_err());
         assert!(write_state(&dir, "vide", r#"{"id":"vide","name":""}"#).is_err());
         assert_eq!(read_state(&dir, "../x"), None);
+        // Le fichier porte le nom de l'id : un JSON d'un autre id est refusé.
+        assert!(write_state(&dir, "autre", text).is_err());
+        assert_eq!(read_state(&dir, "autre"), None);
         remove_state(&dir, "sport").unwrap();
         assert_eq!(read_state(&dir, "sport"), None);
         assert!(remove_state(&dir, "sport").is_err());
