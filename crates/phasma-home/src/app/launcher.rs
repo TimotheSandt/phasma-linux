@@ -84,6 +84,8 @@ pub(super) fn requests(
                     m if m == phasma_core::launcher::TOGGLE => Message::ToggleLauncher,
                     // Super + W, même socket (LNX-75).
                     m if m == phasma_core::launcher::DASHBOARD => Message::ToggleDashboard,
+                    // `phasma-shell sleep` (VR2, LNX-78).
+                    m if m == phasma_core::sleep::SHOW => Message::ShowSleep,
                     _ => continue,
                 };
                 if tx.unbounded_send(msg).is_err() {
@@ -95,6 +97,16 @@ pub(super) fn requests(
             let _ = out.send(msg).await;
         }
     })
+}
+
+/// « mercredi 3 décembre ».
+pub(super) fn short_date(now: &chrono::DateTime<chrono::Local>) -> String {
+    format!(
+        "{} {} {}",
+        FR_DAYS[now.weekday().num_days_from_monday() as usize],
+        now.day(),
+        FR_MONTHS[now.month0() as usize]
+    )
 }
 
 const FR_DAYS: [&str; 7] = [
@@ -604,12 +616,7 @@ impl HomeApp {
             );
         }
         let now = chrono::Local::now();
-        let date = format!(
-            "{} {} {}",
-            FR_DAYS[now.weekday().num_days_from_monday() as usize],
-            now.day(),
-            FR_MONTHS[now.month0() as usize]
-        );
+        let date = short_date(&now);
         let mut side = widget::column::with_capacity(4)
             .push(
                 text(format!("{:02}:{:02}", now.hour(), now.minute()))

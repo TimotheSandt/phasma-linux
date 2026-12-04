@@ -642,6 +642,9 @@ fn tokens(style: LauncherStyle) -> StyleTokens {
     }
 }
 
+/// Minutes avant la veille acceptées (VR2), 0 à part (veille coupée).
+pub const SLEEP_RANGE: std::ops::RangeInclusive<u16> = 1..=240;
+
 /// Arrondi accepté (px), comme Android (`MIN_RADIUS_DP`..`MAX_RADIUS_DP`).
 pub const RADIUS_RANGE: std::ops::RangeInclusive<u16> = 0..=32;
 
@@ -680,6 +683,8 @@ pub struct StyleSettings {
     pub dashboard: bool,
     /// Réduire les animations : MB5 partout, parallax sans glissement.
     pub reduce_motion: bool,
+    /// Veille en courbes de niveau (VR2) après ce nombre de minutes sans activité ; 0 : jamais.
+    pub sleep_after: u16,
     /// Appliquer le style à COSMIC.
     pub cosmic: bool,
 }
@@ -702,6 +707,7 @@ impl Default for StyleSettings {
             signals: vec![StateSignal::Pill, StateSignal::Announce],
             dashboard: true,
             reduce_motion: false,
+            sleep_after: 5,
             cosmic: true,
         }
     }
@@ -724,10 +730,23 @@ pub struct Look {
     pub parallax: Parallax,
     pub signals: Vec<StateSignal>,
     pub dashboard: bool,
+    /// Minutes sans activité avant la veille (VR2), `None` si elle est coupée.
+    pub sleep_after: Option<u16>,
     /// Couleur de l'état actif (bords teintés, teinte des fenêtres, pastille), s'il y en a un.
     pub state_color: Option<Rgba>,
     /// Nom de l'état actif, pour la pastille et la teinte des fenêtres.
     pub state_name: Option<String>,
+}
+
+impl Look {
+    /// Couleur des courbes de niveau et de l'heure de la veille (VR2) : l'accent, sauf pour les
+    /// styles dont l'accent ne se voit pas sur du noir (D4, D5), dessinés en blanc cassé.
+    pub fn sleep_ink(&self) -> Rgba {
+        match self.tokens.style {
+            LauncherStyle::Instrument | LauncherStyle::Index => Rgba::rgb(0xEDEDED),
+            _ => self.accent,
+        }
+    }
 }
 
 impl StyleSettings {
@@ -778,6 +797,7 @@ impl StyleSettings {
             parallax: self.parallax.unwrap_or(Parallax::Slide),
             signals: self.signals.clone(),
             dashboard: self.dashboard,
+            sleep_after: (self.sleep_after > 0).then_some(self.sleep_after.min(*SLEEP_RANGE.end())),
             state_color: None,
             state_name: None,
             tokens: t,
@@ -925,6 +945,20 @@ mod tests {
             ..s
         };
         assert_eq!(calm.look().motion, Motion::Sober);
+    }
+
+    #[test]
+    fn sleep_after_minutes_or_never() {
+        let mut s = StyleSettings::default();
+        assert_eq!(s.look().sleep_after, Some(5));
+        s.sleep_after = 0;
+        assert_eq!(s.look().sleep_after, None);
+        s.sleep_after = 9999;
+        assert_eq!(s.look().sleep_after, Some(240), "borné");
+        s.style = LauncherStyle::Strata;
+        assert_eq!(s.look().sleep_ink(), s.look().accent);
+        s.style = LauncherStyle::Instrument;
+        assert_eq!(s.look().sleep_ink(), Rgba::rgb(0xEDEDED));
     }
 
     #[test]

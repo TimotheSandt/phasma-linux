@@ -1,0 +1,161 @@
+# PHASMA : démarrage qui construit le fond (VR3, LNX-78).
+#
+# Le logo M4 sur noir ; puis, au fil du démarrage, les trois couches du fond par défaut se posent
+# l'une après l'autre, du ciel au premier plan, et le logo s'efface avec la dernière, juste avant
+# l'écran de connexion. À l'arrêt et au redémarrage : le logo seul.
+#
+# Fichiers à côté de ce script, écrits à la construction de l'image (image/Containerfile) :
+# logo.png (logo M4, docs/design/logo du dépôt Android) et couche-0.png à couche-2.png
+# (`phasma-shell boot-theme`, couches du fond par défaut du système).
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+screen.x = Window.GetX();
+screen.y = Window.GetY();
+screen.w = Window.GetWidth();
+screen.h = Window.GetHeight();
+
+INK = 0.93;
+LAYERS = 3;
+building = 0;
+if (Plymouth.GetMode() == "boot")
+  building = 1;
+
+fun clamp01(v)
+  {
+    if (v < 0)
+      return 0;
+    if (v > 1)
+      return 1;
+    return v;
+  }
+
+# Image agrandie pour couvrir tout l'écran, comme le fond du bureau.
+fun cover(image)
+  {
+    local.f = Math.Max(screen.w / image.GetWidth(), screen.h / image.GetHeight());
+    return image.Scale(Math.Int(image.GetWidth() * local.f + 0.5),
+                       Math.Int(image.GetHeight() * local.f + 0.5));
+  }
+
+# Sprite centré sur l'écran, à la hauteur `at` (de 0 en haut à 1 en bas).
+fun place(sprite, image, at, z)
+  {
+    sprite.SetPosition(screen.x + (screen.w - image.GetWidth()) / 2,
+                       screen.y + screen.h * at - image.GetHeight() / 2, z);
+  }
+
+#------------------------------- Couches du fond -------------------------------
+files[0] = "couche-0.png";
+files[1] = "couche-1.png";
+files[2] = "couche-2.png";
+for (i = 0; i < LAYERS; i++)
+  {
+    layer[i].shown = 0;
+    layer[i].target = 0;
+    source = Image(files[i]);
+    if (building && source)
+      {
+        layer[i].image = cover(source);
+        layer[i].sprite = Sprite(layer[i].image);
+        place(layer[i].sprite, layer[i].image, 0.5, i);
+        layer[i].sprite.SetOpacity(0);
+      }
+  }
+
+#------------------------------- Logo ------------------------------------------
+logo.shown = 1;
+logo.target = 1;
+logo.image = Image("logo.png");
+if (logo.image)
+  {
+    logo.width = Math.Min(screen.w * 0.4, logo.image.GetWidth());
+    logo.image = logo.image.Scale(Math.Int(logo.width),
+                                  Math.Int(logo.image.GetHeight() * logo.width / logo.image.GetWidth()));
+    logo.sprite = Sprite(logo.image);
+    place(logo.sprite, logo.image, 0.5, 100);
+  }
+
+#------------------------------- Avancement ------------------------------------
+# Chaque couche apparaît sur un cinquième du démarrage, la suivante un peu après ; le logo
+# s'efface sur la fin.
+fun progress_callback(duration, progress)
+  {
+    if (!global.building)
+      return;
+    for (i = 0; i < global.LAYERS; i++)
+      global.layer[i].target = clamp01((progress - 0.15 - i * 0.22) / 0.2);
+    global.logo.target = 1 - clamp01((progress - 0.7) / 0.2);
+  }
+Plymouth.SetBootProgressFunction(progress_callback);
+
+# Les opacités rejoignent leur cible en douceur (l'avancement arrive par à-coups).
+fun approach(current, target)
+  {
+    return current + (target - current) * 0.08;
+  }
+
+fun refresh_callback()
+  {
+    for (i = 0; i < global.LAYERS; i++)
+      {
+        global.layer[i].shown = approach(global.layer[i].shown, global.layer[i].target);
+        if (global.layer[i].sprite)
+          global.layer[i].sprite.SetOpacity(global.layer[i].shown);
+      }
+    global.logo.shown = approach(global.logo.shown, global.logo.target);
+    if (global.logo.sprite)
+      global.logo.sprite.SetOpacity(global.logo.shown);
+  }
+Plymouth.SetRefreshFunction(refresh_callback);
+
+#------------------------------- Mot de passe (disque chiffré) -----------------
+prompt.sprite = Sprite();
+entry.sprite = Sprite();
+message.sprite = Sprite();
+
+fun show_entry(text, shown)
+  {
+    # Le logo revient, au-dessus de la question.
+    global.logo.target = 1;
+    global.prompt.image = Image.Text(text, global.INK, global.INK, global.INK);
+    global.prompt.sprite.SetImage(global.prompt.image);
+    place(global.prompt.sprite, global.prompt.image, 0.66, 200);
+    global.entry.image = Image.Text(shown + " ", global.INK, global.INK, global.INK);
+    global.entry.sprite.SetImage(global.entry.image);
+    place(global.entry.sprite, global.entry.image, 0.72, 200);
+    global.prompt.sprite.SetOpacity(1);
+    global.entry.sprite.SetOpacity(1);
+  }
+
+fun display_password_callback(prompt_text, bullets)
+  {
+    stars = "";
+    for (i = 0; i < bullets; i++)
+      stars = stars + "•";
+    show_entry(prompt_text, stars);
+  }
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_question_callback(prompt_text, entry_text)
+  {
+    show_entry(prompt_text, entry_text);
+  }
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+
+fun display_normal_callback()
+  {
+    global.prompt.sprite.SetOpacity(0);
+    global.entry.sprite.SetOpacity(0);
+  }
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+#------------------------------- Messages --------------------------------------
+fun message_callback(text)
+  {
+    global.message.image = Image.Text(text, global.INK, global.INK, global.INK, 0.7);
+    global.message.sprite.SetImage(global.message.image);
+    place(global.message.sprite, global.message.image, 0.92, 200);
+  }
+Plymouth.SetMessageFunction(message_callback);

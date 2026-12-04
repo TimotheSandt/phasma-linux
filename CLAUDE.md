@@ -42,6 +42,8 @@ scripts/test-lanceur-sway.sh target/debug /tmp/lanceur   # lanceur sur sway sans
 scripts/test-widgets-sway.sh target/debug <modèle.onnx> /tmp/widgets   # widgets WD1, WD2, WD4 sur sway (wtype, jq)
 scripts/test-etats-sway.sh target/debug /tmp/etats   # Screen States SS3, PX3, SS4 sur sway (wtype, python3)
 scripts/test-parallax-sway.sh target/debug <modèle.onnx> /tmp/parallax   # glissement du fond avec les pages et les états
+scripts/test-veille-sway.sh target/debug <modèle.onnx> /tmp/veille   # veille VR2 (environ 3 min : deux attentes d'une minute)
+scripts/test-demarrage.sh target/debug <modèle.onnx> /tmp/demarrage   # thème de démarrage VR3 (couches, script, installation)
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond
