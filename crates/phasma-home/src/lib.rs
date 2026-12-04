@@ -10,6 +10,7 @@ pub mod model;
 
 mod app;
 mod look;
+mod writer;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
