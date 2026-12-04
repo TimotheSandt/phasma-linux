@@ -133,11 +133,18 @@ style widgets WD3
 # WD4 : Super + W assombrit tout (la balle n'est plus rouge vif), Échap referme.
 keys=$XDG_CONFIG_HOME/cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom
 grep -q 'Spawn("phasma-shell dashboard")' "$keys" || { echo "KO Super + W"; cat "$keys"; exit 1; }
+# Le tableau de bord s'ouvre et se ferme en s'animant (LNX-79) : 6 s au plus.
 "$target/phasma-shell" dashboard
-read -r voile _ _ < <(balle wd4)
+for _ in $(seq 12); do
+  sleep 0.5; read -r voile _ _ < <(balle wd4)
+  [ "${voile%.*}" -lt 100 ] && break
+done
 [ "${voile%.*}" -lt 100 ] || { echo "KO WD4 : écran pas assombri ($voile)"; exit 1; }
 wtype -k Escape
-read -r rendu _ _ < <(balle wd4-echap)
+for _ in $(seq 12); do
+  sleep 0.5; read -r rendu _ _ < <(balle wd4-echap)
+  [ "${rendu%.*}" -gt 2000 ] && break
+done
 [ "${rendu%.*}" -gt 2000 ] || { echo "KO WD4 : pas refermé par Échap"; exit 1; }
 style dashboard off
 sleep 3

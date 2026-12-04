@@ -40,6 +40,9 @@ JSON
 style() { "$target/phasma-shell" style set "$@" > /dev/null; }
 style parallax PX3
 style signals SS3
+# Barre de titre de COSMIC sur l'éditeur (FE1) : les clics de SS4 visent ses champs à ces places
+# (D2 a FE2 : pas de barre, titre dans la page ; testé dans test-animations-sway.sh).
+style frame FE1
 
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
   sway -c "$run/sway.cfg" > "$out/sway.log" 2>&1 &
@@ -74,12 +77,20 @@ done
 echo "OK SS3 : bords de la couleur de l'état actif"
 
 # PX3 : à l'horizontale, la page 2 (Témoin b) ; à la verticale, la page de l'état, puis retour.
-echo "molette-h 1" >&3; sleep 1
-grim "$out/page-2.png"
-echo "molette 1" >&3; sleep 1.5
-grim "$out/page-etat.png"
-echo "molette -1" >&3; sleep 1.5
-grim "$out/page-2-retour.png"
+# Sous sway sans écran, un rendu peut tarder : chaque capture attend (jusqu'à 6 s) que l'écran
+# s'écarte de la référence (plus) ou la rejoigne (moins), en bougeant le pointeur d'un pixel.
+attend() { # attend <capture> <référence> plus|moins <seuil>
+  for _ in $(seq 12); do
+    echo "641 500" >&3; sleep 0.2; echo "640 500" >&3; sleep 0.3
+    grim "$1"
+    e=$(ecart "$2" "$1")
+    if [ "$3" = plus ]; then [ "$e" -gt "$4" ] && return 0; else [ "$e" -lt "$4" ] && return 0; fi
+  done
+}
+echo "molette-h 1" >&3; attend "$out/page-2.png" "$out/bords.png" plus 200
+sleep 0.5; grim "$out/page-2.png"
+echo "molette 1" >&3; attend "$out/page-etat.png" "$out/page-2.png" plus 2000
+echo "molette -1" >&3; attend "$out/page-2-retour.png" "$out/page-2.png" moins 200
 diff_etat=$(ecart "$out/page-2.png" "$out/page-etat.png")
 diff_retour=$(ecart "$out/page-2.png" "$out/page-2-retour.png")
 echo "écarts : page de l'état $diff_etat px, retour $diff_retour px"
@@ -109,6 +120,8 @@ grim "$out/editeur.png"
 bouge() { echo "$(($1 + 1)) $2" >&3; sleep 0.2; echo "$1 $2" >&3; sleep 0.6; }
 clic_qui_change() {
   echo "$1 $2" >&3; sleep 0.3; bouge "$1" "$2"
+  # Laisse le clic précédent finir de redessiner avant la capture de référence.
+  sleep 1; bouge "$1" "$2"
   grim "$out/avant.png"
   echo "appui" >&3; sleep 0.15; echo "lache" >&3; sleep 0.3
   # Sans nouveau clic : on laisse jusqu'à trois rendus à la fenêtre pour se redessiner.
