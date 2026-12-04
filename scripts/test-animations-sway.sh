@@ -146,7 +146,12 @@ editeur FE1; editeur FE2; editeur FE4
 # Sway met la fenêtre sur tout l'écran, sous sa barre de titre : les points de FE2 en haut à
 # gauche, le filet de FE4 sous l'en-tête (y de 55 à 70).
 points() { vc zone "$out/editeur-$1.png" "$accent" 0 0 140 50; }
-filet() { vc zone "$out/editeur-$1.png" "$accent" 0 55 1280 70; }
+# Filet en accent si l'éditeur a le focus, gris sinon (sous sway, libcosmic ne voit pas toujours
+# le focus de la fenêtre qui vient de s'ouvrir).
+filet() {
+  echo $(( $(vc zone "$out/editeur-$1.png" "$accent" 0 55 1280 70) \
+    + $(vc zone "$out/editeur-$1.png" "#3D4341" 0 55 1280 70) ))
+}
 echo "point « fermer » : FE1 $(points FE1), FE2 $(points FE2) ; filet : FE1 $(filet FE1), FE4 $(filet FE4) pixels"
 [ "$(points FE2)" -ge 60 ] && [ "$(points FE1)" -lt 20 ] || { echo "KO FE2 : pas de point « fermer » en accent"; exit 1; }
 [ "$(filet FE4)" -ge 1000 ] && [ "$(filet FE1)" -lt 100 ] && [ "$(filet FE2)" -lt 100 ] \
