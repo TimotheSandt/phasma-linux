@@ -9,6 +9,7 @@
 pub mod model;
 
 mod app;
+mod look;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use phasma_core::pages::Home;
 use phasma_core::states::{EngineState, ScreenStateDef};
+use phasma_core::style::StyleSettings;
 
 /// Une app affichable : identifiant (`.desktop`), nom traduit, icône (nom du thème ou chemin).
 #[derive(Debug, Clone, PartialEq)]
@@ -50,6 +52,9 @@ pub type ReloadEngineFn = Arc<dyn Fn() -> Option<EngineState> + Send + Sync>;
 /// Relit les Screen States installés (`Some` si le dossier a changé).
 pub type ReloadStatesFn = Arc<dyn Fn() -> Option<Vec<ScreenStateDef>> + Send + Sync>;
 
+/// Relit les choix de style (`Some` si le fichier a changé), LNX-70.
+pub type ReloadStyleFn = Arc<dyn Fn() -> Option<StyleSettings> + Send + Sync>;
+
 /// Lance une app par son identifiant.
 pub type LaunchFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 /// Enregistre les pages modifiées à la souris.
@@ -76,6 +81,9 @@ pub struct Flags {
     pub save_engine: SaveEngineFn,
     pub reload_engine: ReloadEngineFn,
     pub reload_states: ReloadStatesFn,
+    /// Choix de style de l'utilisateur (LNX-70) ; un état actif peut en imposer un autre.
+    pub style: StyleSettings,
+    pub reload_style: ReloadStyleFn,
 }
 
 /// Affiche l'accueil jusqu'à la fin de la session. Bloquant.
