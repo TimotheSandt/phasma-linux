@@ -13,14 +13,13 @@ use cosmic::cctk::wayland_protocols::ext::idle_notify::v1::client::{
 };
 use cosmic::iced::Color;
 use cosmic::iced::futures::channel::mpsc::UnboundedSender;
-use phasma_core::style::Motion;
 
 use super::*;
 
 /// Veille montrée : ses surfaces (une par écran), quand elle s'est ouverte, les contours, et
 /// où la souris a été vue d'abord.
 pub(super) struct SleepScreen {
-    pub(super) surfaces: Vec<SurfaceId>,
+    surfaces: Vec<SurfaceId>,
     opened: Instant,
     contours: Option<widget::image::Handle>,
     first_pointer: Option<Point>,
@@ -80,10 +79,6 @@ impl HomeApp {
         }
         if ids.is_empty() {
             return cosmic::app::Task::none();
-        }
-        // La veille vient en fondu, quel que soit le style (LNX-79).
-        for &id in &ids {
-            self.appear(id, Motion::Sober, 0.0);
         }
         // Contours prêts d'avance s'ils sont à jour ; sinon lus en arrière-plan, et posés sur
         // la veille déjà ouverte dès qu'ils arrivent.
@@ -183,18 +178,16 @@ impl HomeApp {
     /// l'ouverture.
     pub(super) fn close_sleep(&mut self, from_input: bool) -> cosmic::app::Task<Message> {
         let grace = Duration::from_millis(phasma_core::sleep::GRACE_MS);
-        let surfaces = match &self.sleep {
-            Some(s) if from_input && s.opened.elapsed() < grace => {
-                return cosmic::app::Task::none();
+        // Sans animation (LNX-79) : la veille dessine une grande image, chaque image d'un fondu
+        // coûterait cher.
+        match &self.sleep {
+            Some(s) if from_input && s.opened.elapsed() < grace => cosmic::app::Task::none(),
+            Some(_) => {
+                let s = self.sleep.take().expect("veille vérifiée juste avant");
+                cosmic::app::Task::batch(s.surfaces.into_iter().map(destroy_layer_surface))
             }
-            Some(s) => s.surfaces.clone(),
-            None => return cosmic::app::Task::none(),
-        };
-        // Fondu de fermeture ; les surfaces s'en vont à la fin (`finish_leave`).
-        for id in surfaces {
-            self.leave(id, Motion::Sober);
+            None => cosmic::app::Task::none(),
         }
-        cosmic::app::Task::none()
     }
 
     pub(super) fn sleep_view(&self) -> Element<'_, Message> {
