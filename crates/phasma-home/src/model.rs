@@ -182,9 +182,36 @@ pub fn announced(
     (started && a.source == phasma_core::states::ActivationSource::Trigger)
         .then(|| a.state_id.clone())
 }
+/// Pixels RGBA d'un masque en niveaux de gris (veille VR2) : couleur `rgb` (0 à 1) partout,
+/// opacité = valeur du masque × `strength`. Le noir du masque devient transparent.
+pub fn tint_mask(mask: &[u8], rgb: [f32; 3], strength: f32) -> Vec<u8> {
+    let c = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let k = strength.clamp(0.0, 1.0);
+    // Table des 256 opacités : la boucle reste rapide même compilée sans optimisation.
+    let alpha: Vec<u8> = (0..=255u8).map(|m| (m as f32 * k).round() as u8).collect();
+    let mut out = Vec::with_capacity(mask.len() * 4);
+    for &m in mask {
+        out.extend_from_slice(&[c[0], c[1], c[2], alpha[m as usize]]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mask_becomes_tinted_lines_on_transparent() {
+        let px = tint_mask(&[0, 255, 128], [1.0, 0.5, 0.0], 0.5);
+        assert_eq!(px.len(), 12);
+        assert_eq!(
+            &px[0..4],
+            &[255, 128, 0, 0],
+            "hors des traits : transparent"
+        );
+        assert_eq!(&px[4..8], &[255, 128, 0, 128]);
+        assert_eq!(px[11], 64);
+    }
 
     #[test]
     fn spaces_pages_across_states_down() {

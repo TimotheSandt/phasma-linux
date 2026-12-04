@@ -26,6 +26,7 @@ use crate::model::{self, WheelPager};
 
 mod edges;
 mod launcher;
+mod sleep;
 mod widgets;
 use phasma_core::states::{
     self, DeactivationReason, DisplayMode, EngineCommand, EngineState, ScreenStateDef, Transition,
@@ -147,6 +148,10 @@ struct HomeApp {
     cursor: Option<(SurfaceId, Point)>,
     /// Tableau de bord ouvert (WD4).
     dashboard: Option<SurfaceId>,
+    /// Veille montrée (VR2), et ses contours déjà prêts.
+    sleep: Option<sleep::SleepScreen>,
+    contour_cache: Option<sleep::ContourCache>,
+    contour_loading: bool,
     /// Taille des surfaces hors accueil (tableau de bord).
     sizes: HashMap<SurfaceId, Size>,
     start: Instant,
@@ -200,6 +205,16 @@ enum Message {
     /// Début et fin du déplacement d'un widget libre (WD1).
     DragStart(SurfaceId, String),
     DragEnd,
+    /// Le compositeur signale l'inactivité (`true`) ou le retour de l'utilisateur (VR2).
+    Idle(bool),
+    /// `phasma-shell sleep` : montrer la veille tout de suite.
+    ShowSleep,
+    /// Clic ou touche sur la veille.
+    WakeUp,
+    /// La souris bouge sur la veille.
+    SleepPointer(Point),
+    /// Contours de la veille prêts (ou illisibles).
+    ContoursLoaded(Box<Option<sleep::ContourCache>>),
 }
 
 impl HomeApp {
@@ -835,6 +850,9 @@ impl cosmic::Application for HomeApp {
             drag: None,
             cursor: None,
             dashboard: None,
+            sleep: None,
+            contour_cache: None,
+            contour_loading: false,
             sizes: HashMap::new(),
             start: Instant::now(),
             error: None,
@@ -895,6 +913,17 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
+        if let Some(minutes) = self.look.sleep_after {
+            subs.push(Subscription::run_with(minutes, sleep::idle_events));
+        }
+        if self.sleep.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    ..
+                }) => Some(Message::WakeUp),
+                _ => None,
+            }));
+        }
         if self.dashboard.is_some() {
             subs.push(event::listen_with(|event, _, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
@@ -939,6 +968,9 @@ impl cosmic::Application for HomeApp {
         }
         if self.dashboard == Some(id) {
             return self.dashboard_view(id);
+        }
+        if self.is_sleep_surface(id) {
+            return self.sleep_view();
         }
         if let Some((kind, main)) = self.extras.get(&id) {
             return self.extra_view(*kind, *main);
@@ -1351,7 +1383,7 @@ impl HomeApp {
                 {
                     self.evaluate();
                 }
-                return self.refresh_widgets();
+                return cosmic::app::Task::batch([self.refresh_widgets(), self.refresh_contours()]);
             }
             Message::StateCmd(id, cmd) => {
                 self.user_command(&cmd);
@@ -1379,6 +1411,11 @@ impl HomeApp {
             }
             Message::Ignore => {}
             Message::ToggleDashboard => return self.toggle_dashboard(),
+            Message::Idle(true) | Message::ShowSleep => return self.open_sleep(),
+            Message::Idle(false) => return self.close_sleep(false),
+            Message::WakeUp => return self.close_sleep(true),
+            Message::SleepPointer(at) => return self.sleep_pointer(at),
+            Message::ContoursLoaded(cache) => self.contours_loaded(*cache),
             Message::DragStart(id, w) => self.drag_start(id, w),
             Message::DragEnd => self.drag_end(),
             Message::WidgetData(id, result) => {

@@ -47,6 +47,12 @@ const USAGE: &str = "Usage :
       de COSMIC.
   phasma-shell dashboard
       Montre ou cache le tableau de bord des widgets (WD4, Super + W) de l'accueil.
+  phasma-shell sleep
+      Montre tout de suite la veille de l'accueil (VR2) : contours des couches du fond et heure
+      sur noir. Elle vient seule après quelques minutes sans activité (style set sleep).
+  phasma-shell boot-theme <dossier> [<image> [mêmes options que wallpaper]]
+      Écrit dans <dossier> les trois couches du démarrage (VR3, thème Plymouth « phasma ») :
+      couche-0.png (fond) à couche-2.png, réduites, depuis le fond du système par défaut.
   phasma-shell applet
       Pastille d'état pour la barre de COSMIC (lancée par cosmic-panel) : état actif et liste
       des états (activer, pause, reprendre, désactiver).
@@ -89,7 +95,8 @@ const USAGE: &str = "Usage :
       frame (FE1 à FE5), cursor (CU1 à CU5), launcher (LA1 à LA4), widgets (WD1 à WD3),
       widget-look (WS1 à WS5), motion (MB1 à MB5), parallax (PX1, PX3 : pages à l'horizontale,
       Screen States à la verticale), signals (SS1,SS2,SS3), dashboard,
-      reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.
+      reduce-motion, cosmic (on/off), sleep (minutes avant la veille VR2, 1 à 240, ou off).
+      « reset » revient à la valeur du style.
       Avec cosmic on (défaut), le thème de COSMIC suit le style ; cosmic off remet les réglages
       de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant) : un réglage
       changé dans COSMIC entre-temps (thème, barre) est perdu.
@@ -142,6 +149,8 @@ fn main() -> ExitCode {
         ["states-editor", id] => report(states_editor(Some(id))),
         ["launcher"] => report(launcher()),
         ["dashboard"] => report(dashboard()),
+        ["sleep"] => report(sleep()),
+        ["boot-theme", dir, rest @ ..] => report(boot_theme(dir, rest)),
         ["pages", rest @ ..] => report(pages(rest)),
         ["widget-add", file] => report(widget_add(file, false)),
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
@@ -349,10 +358,61 @@ fn wallpaper(a: &DepthArgs) -> Result<(), String> {
         image.width(),
         image.height()
     );
-    let socket =
-        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    let runtime = std::env::var("XDG_RUNTIME_DIR").ok();
+    if let Some(path) = phasma_core::sleep::contour_path(runtime.as_deref())
+        && let Err(e) = write_contours(&layers, &path)
+    {
+        eprintln!("Attention : contours de la veille non écrits ({e})");
+    }
+    let socket = phasma_core::pointer::socket_path(runtime.as_deref());
     phasma_wallpaper::run(layers, ParallaxConfig::default(), socket.as_deref())
         .map_err(|e| e.to_string())
+}
+
+/// Contours des couches pour la veille de l'accueil (VR2), écrits d'un coup (fichier temporaire
+/// puis renommage) : l'accueil ne lit jamais un fichier à moitié écrit.
+fn write_contours(layers: &[image::RgbaImage], path: &Path) -> Result<(), String> {
+    let (w, h) = layers.first().map_or((0, 0), |l| l.dimensions());
+    let (cw, ch) = phasma_core::sleep::contour_size(w, h);
+    let mask = phasma_depth::contours::contour_mask(layers, cw, ch);
+    let tmp = path.with_extension(format!("{}.tmp.png", std::process::id()));
+    mask.save(&tmp).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+/// Nombre de couches du démarrage (VR3) : le thème Plymouth les attend toutes les trois.
+const BOOT_LAYERS: usize = 3;
+/// Côté le plus long des couches du démarrage : elles vont dans l'initramfs, petites donc.
+const BOOT_SIDE: u32 = 1280;
+
+/// Couches du démarrage (VR3) : le fond par défaut (ou l'image donnée), en trois couches réduites.
+fn boot_theme(dir: &str, rest: &[&str]) -> Result<(), String> {
+    let mut a = if rest.is_empty() {
+        wallpaper_settings()?.0
+    } else {
+        DepthArgs::parse(rest, false)?
+    };
+    a.layers = BOOT_LAYERS;
+    let (image, _, layers) = compute_layers(&a)?;
+    let dir = Path::new(dir);
+    std::fs::create_dir_all(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+    let long = image.width().max(image.height()).max(1);
+    let scale = (BOOT_SIDE as f64 / long as f64).min(1.0);
+    let side = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    let (w, h) = (side(image.width()), side(image.height()));
+    for (i, layer) in layers.iter().enumerate() {
+        let small = image::imageops::resize(layer, w, h, image::imageops::FilterType::Triangle);
+        let path = dir.join(format!("couche-{i}.png"));
+        small
+            .save(&path)
+            .map_err(|e| format!("{} : {e}", path.display()))?;
+        println!("  {}", path.display());
+    }
+    println!("OK démarrage : {} couche(s) {w}x{h}", layers.len());
+    Ok(())
 }
 
 /// Profondeur depuis le cache si possible, sinon calculée avec MiDaS puis mise en cache.
@@ -684,6 +744,16 @@ fn dashboard() -> Result<(), String> {
         .ok_or("XDG_RUNTIME_DIR absent")?;
     std::os::unix::net::UnixDatagram::unbound()
         .and_then(|s| s.send_to(phasma_core::launcher::DASHBOARD, &path))
+        .map(|_| ())
+        .map_err(|e| format!("accueil PHASMA absent ({}) : {e}", path.display()))
+}
+
+/// Montre la veille de l'accueil (VR2) tout de suite.
+fn sleep() -> Result<(), String> {
+    let path = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .ok_or("XDG_RUNTIME_DIR absent")?;
+    std::os::unix::net::UnixDatagram::unbound()
+        .and_then(|s| s.send_to(phasma_core::sleep::SHOW, &path))
         .map(|_| ())
         .map_err(|e| format!("accueil PHASMA absent ({}) : {e}", path.display()))
 }
@@ -1077,6 +1147,10 @@ fn print_look(l: &phasma_core::style::Look) {
     );
     println!("  animations {} {}", l.motion.code(), l.motion.label());
     println!("  navigation {} {}", l.parallax.code(), l.parallax.label());
+    match l.sleep_after {
+        Some(m) => println!("  veille VR2 après {m} min sans activité"),
+        None => println!("  veille VR2 coupée"),
+    }
     let sig: Vec<&str> = l.signals.iter().map(|s| s.code()).collect();
     println!(
         "  signaux des états : {}",

@@ -13,6 +13,9 @@
 //! - `ecart <a.png> <b.png>` : affiche le nombre de pixels qui diffèrent entre deux captures de
 //!   même taille (navigation de `scripts/test-etats-sway.sh`).
 //! - `pixel <capture.png> <x> <y>` : affiche la couleur d'un pixel en `#RRGGBB`.
+//! - `sombre <capture.png>` : affiche « <part de pixels noirs> <pixels allumés> » (noir : toutes
+//!   les composantes sous 12 ; allumé : une composante au-dessus de 60), pour la veille
+//!   (`scripts/test-veille-sway.sh`).
 
 use std::process::ExitCode;
 
@@ -140,8 +143,14 @@ fn main() -> ExitCode {
             println!("#{:02X}{:02X}{:02X}", p[0], p[1], p[2]);
             Ok(())
         }),
+        ["sombre", path] => open(path).map(|img| {
+            let total = (img.width() * img.height()).max(1) as f32;
+            let black = img.pixels().filter(|p| p.0.iter().all(|&c| c < 12)).count();
+            let lit = img.pixels().filter(|p| p.0.iter().any(|&c| c > 60)).count();
+            println!("{:.3} {lit}", black as f32 / total);
+        }),
         _ => Err(
-            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol] | ecart <png> <png> | pixel <png> <x> <y>"
+            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol] | ecart <png> <png> | pixel <png> <x> <y> | sombre <png>"
                 .into(),
         ),
     };
