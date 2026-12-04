@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use phasma_core::pages::Home;
+use phasma_core::states::{EngineState, ScreenStateDef};
 
 /// Une app affichable : identifiant (`.desktop`), nom traduit, icône (nom du thème ou chemin).
 #[derive(Debug, Clone, PartialEq)]
@@ -32,10 +33,22 @@ pub struct WidgetCard {
     pub interval: std::time::Duration,
 }
 
-/// Valeurs d'un widget : (libellé, valeur) dans l'ordre d'affichage.
-pub type WidgetValues = Vec<(String, String)>;
+/// Lecture d'un widget : `display` = (libellé, valeur) dans l'ordre d'affichage ; `fields` =
+/// valeur de chaque champ par identifiant (`None` : absente), pour les déclencheurs des Screen
+/// States.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WidgetReading {
+    pub display: Vec<(String, String)>,
+    pub fields: HashMap<String, Option<String>>,
+}
 /// Appelle l'API d'un widget (bloquant : lancé hors de l'interface).
-pub type FetchFn = Arc<dyn Fn(&str) -> Result<WidgetValues, String> + Send + Sync>;
+pub type FetchFn = Arc<dyn Fn(&str) -> Result<WidgetReading, String> + Send + Sync>;
+/// Enregistre l'état du moteur des Screen States.
+pub type SaveEngineFn = Arc<dyn Fn(&EngineState) -> Result<(), String> + Send + Sync>;
+/// Relit l'état du moteur (`Some` s'il a été changé ailleurs, par `phasma-shell state …`).
+pub type ReloadEngineFn = Arc<dyn Fn() -> Option<EngineState> + Send + Sync>;
+/// Relit les Screen States installés (`Some` si le dossier a changé).
+pub type ReloadStatesFn = Arc<dyn Fn() -> Option<Vec<ScreenStateDef>> + Send + Sync>;
 
 /// Lance une app par son identifiant.
 pub type LaunchFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
@@ -57,6 +70,12 @@ pub struct Flags {
     /// Widgets installés, par identifiant.
     pub widgets: HashMap<String, WidgetCard>,
     pub fetch: FetchFn,
+    /// Screen States installés et état du moteur (LNX-40).
+    pub states: Vec<ScreenStateDef>,
+    pub engine: EngineState,
+    pub save_engine: SaveEngineFn,
+    pub reload_engine: ReloadEngineFn,
+    pub reload_states: ReloadStatesFn,
 }
 
 /// Affiche l'accueil jusqu'à la fin de la session. Bloquant.

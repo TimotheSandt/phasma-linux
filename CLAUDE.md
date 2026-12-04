@@ -31,6 +31,7 @@ cargo run -p phasma-shell -- apps cosmic   # apps installées (identifiant, nom)
 cargo run -p phasma-shell -- pages add 2 com.system76.CosmicTerm && cargo run -p phasma-shell -- pages   # pages d'accueil (~/.config/phasma/pages.toml)
 cargo run --release -p phasma-shell -- home   # page d'accueil (bureau Wayland), à lancer avec le fond
 cargo run -p phasma-shell -- widget-add crates/phasma-core/tests/fixtures/widget-exemple.json && cargo run -p phasma-shell -- widget-test meteo-paris && cargo run -p phasma-shell -- pages widget 1 meteo-paris   # widget (réseau)
+cargo run -p phasma-shell -- state-add etat.json && cargo run -p phasma-shell -- state activate <id> && cargo run -p phasma-shell -- states   # Screen States (format : docs/ARCHITECTURE.md)
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond
