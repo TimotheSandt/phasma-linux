@@ -99,6 +99,21 @@ pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
 }
 
+/// Durée d'une annonce de bascule (SS2), en secondes.
+pub const ANNOUNCE_SECS: f64 = 6.0;
+
+/// État à annoncer (SS2) quand l'actif passe de `before` à `after` : seulement un état qui
+/// démarre de lui-même (déclencheur). Un état activé par l'utilisateur, une reprise du même
+/// état ou une fin ne s'annoncent pas.
+pub fn announced(
+    before: Option<&phasma_core::states::ActiveState>,
+    after: Option<&phasma_core::states::ActiveState>,
+) -> Option<String> {
+    let a = after?;
+    let started = before.is_none_or(|b| b.state_id != a.state_id);
+    (started && a.source == phasma_core::states::ActivationSource::Trigger)
+        .then(|| a.state_id.clone())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,5 +185,23 @@ mod tests {
         assert_eq!(columns(1920.0, 120.0, 24.0), 12);
         assert_eq!(columns(600.0, 120.0, 24.0), 4);
         assert_eq!(columns(10.0, 120.0, 24.0), 1);
+    }
+
+    #[test]
+    fn only_states_that_start_by_themselves_are_announced() {
+        use phasma_core::states::{ActivationSource, ActiveState};
+        let st = |id: &str, source| ActiveState {
+            state_id: id.into(),
+            source,
+            ends_with_event: true,
+            activated_at: 0,
+        };
+        let f1 = st("f1", ActivationSource::Trigger);
+        let user = st("lecture", ActivationSource::User);
+        assert_eq!(announced(None, Some(&f1)), Some("f1".into()));
+        assert_eq!(announced(Some(&user), Some(&f1)), Some("f1".into()));
+        assert_eq!(announced(Some(&f1), Some(&f1)), None, "déjà actif");
+        assert_eq!(announced(None, Some(&user)), None, "choisi à la main");
+        assert_eq!(announced(Some(&f1), None), None, "fin");
     }
 }

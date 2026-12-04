@@ -33,7 +33,7 @@ use crate::{
     FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, ReloadStyleFn,
     SaveEngineFn, SaveFn, SyncCosmicFn, Tile, WidgetCard, WidgetReading,
 };
-use phasma_core::style::{Look, StyleSettings};
+use phasma_core::style::{Look, StateSignal, StyleSettings};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -42,6 +42,9 @@ const ICON: u16 = 64;
 const WIDGET_WIDTH: f32 = 300.0;
 /// Marge du haut : le panneau de COSMIC.
 const TOP: f32 = 72.0;
+/// Taille de l'annonce de bascule (SS2).
+const ANNOUNCE_WIDTH: u32 = 520;
+const ANNOUNCE_HEIGHT: u32 = 96;
 
 pub fn run(flags: Flags) -> Result<(), String> {
     let settings = cosmic::app::Settings::default()
@@ -119,8 +122,19 @@ struct HomeApp {
     save: SaveFn,
     socket: Option<(UnixDatagram, PathBuf)>,
     surfaces: HashMap<SurfaceId, Surface>,
+    /// Annonce de bascule à l'écran (SS2).
+    announce: Option<Announce>,
     start: Instant,
     error: Option<String>,
+}
+
+/// Annonce d'un état qui vient de démarrer (SS2) : une surface au-dessus de tout, en haut de
+/// l'écran actif, quelques secondes.
+struct Announce {
+    surface: SurfaceId,
+    state: String,
+    /// Instant (s depuis le démarrage) où elle est apparue.
+    since: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +159,7 @@ enum Message {
     MoveApp(SurfaceId, String, bool),
     AddPage(SurfaceId),
     RemovePage(SurfaceId),
+    CloseAnnounce,
 }
 
 impl HomeApp {
@@ -730,6 +745,7 @@ impl cosmic::Application for HomeApp {
             save: flags.save,
             socket,
             surfaces: HashMap::new(),
+            announce: None,
             start: Instant::now(),
             error: None,
         };
@@ -770,6 +786,267 @@ impl cosmic::Application for HomeApp {
     }
 
     fn update(&mut self, message: Message) -> cosmic::app::Task<Message> {
+        let before = self.engine.active.clone();
+        let task = self.handle(message);
+        cosmic::app::Task::batch([task, self.announce_change(before.as_ref())])
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        // Pas de fenêtre principale : tout passe par `view_window`.
+        widget::Space::new().into()
+    }
+
+    fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
+        if let Some(a) = self.announce.as_ref().filter(|a| a.surface == id) {
+            return self.announce_view(a);
+        }
+        let Some(s) = self.surfaces.get(&id) else {
+            return widget::Space::new().into();
+        };
+        if s.mode == Mode::Drawer && s.left == 0 && self.replacing_state().is_none() {
+            return self.drawer(id, s);
+        }
+        let left_pages = self.left_pages();
+        // Page d'état montrée à la place des apps : page de gauche, ou état qui remplace l'accueil.
+        let state_shown: Option<(&ScreenStateDef, LeftPage)> = if s.left > 0 {
+            left_pages.get(s.left - 1).and_then(|p| {
+                let (LeftPage::Active(sid) | LeftPage::Suspended(sid)) = p;
+                self.state(sid).map(|d| (d, p.clone()))
+            })
+        } else {
+            self.replacing_state()
+                .map(|d| (d, LeftPage::Active(d.id.clone())))
+        };
+        let edit = s.mode == Mode::Edit && state_shown.is_none();
+        let installed = self.installed();
+        let apps = self.home.visible_apps(s.page, &installed);
+        let cards: Vec<Element<'_, Message>> = self
+            .home
+            .pages
+            .get(s.page)
+            .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
+            .unwrap_or_default();
+        let widgets_width = if cards.is_empty() {
+            0.0
+        } else {
+            WIDGET_WIDTH + SPACING
+        };
+        let tiles = apps
+            .iter()
+            .map(|a| {
+                if edit {
+                    self.tile(a, None, Some(id))
+                } else {
+                    self.tile(a, Some(Message::Launch(a.to_string())), None)
+                }
+            })
+            .collect();
+        let grid = self.grid(tiles, s.size.width - widgets_width);
+        // « Apps » et « Modifier » agissent sur les pages d'accueil : cachés sur une page d'état.
+        let mut bar: Vec<Element<'_, Message>> = Vec::new();
+        if state_shown.is_none() {
+            bar.push(
+                button::standard("Apps")
+                    .on_press(Message::SetMode(id, Mode::Drawer))
+                    .into(),
+            );
+        }
+        let mut marks: Vec<Element<'_, Message>> = (1..=left_pages.len())
+            .rev()
+            .map(|k| {
+                let mark = if s.left == k { "◆" } else { "◇" };
+                button::custom(text(mark).size(18))
+                    .class(cosmic::theme::Button::Icon)
+                    .padding([4, 8])
+                    .on_press(Message::GoLeft(id, k))
+                    .into()
+            })
+            .collect();
+        let replaced = self.replacing_state().is_some();
+        let home_pages = if replaced { 1 } else { self.home.pages.len() };
+        marks.extend((0..home_pages).map(|i| {
+            let mark = if s.left == 0 && (replaced || i == s.page) {
+                "●"
+            } else {
+                "○"
+            };
+            button::custom(text(mark).size(18))
+                .class(cosmic::theme::Button::Icon)
+                .padding([4, 8])
+                .on_press(Message::GoTo(id, i))
+                .into()
+        }));
+        let dots = widget::row::with_children(marks).spacing(4);
+        bar.push(dots.into());
+        if edit {
+            bar.push(
+                button::standard("+ Page")
+                    .on_press(Message::AddPage(id))
+                    .into(),
+            );
+            bar.push(
+                button::destructive("Retirer la page")
+                    .on_press(Message::RemovePage(id))
+                    .into(),
+            );
+            bar.push(
+                button::suggested("Terminé")
+                    .on_press(Message::SetMode(id, Mode::Normal))
+                    .into(),
+            );
+        } else if state_shown.is_none() {
+            bar.push(
+                button::standard("Modifier")
+                    .on_press(Message::SetMode(id, Mode::Edit))
+                    .into(),
+            );
+        }
+        let bar = widget::row::with_children(bar)
+            .spacing(12)
+            .align_y(Alignment::Center);
+        let top: Element<'_, Message> = match &state_shown {
+            Some((d, page)) => self.state_page(id, d, page),
+            None => {
+                let mut top = widget::row::with_capacity(2)
+                    .push(container(grid).width(Length::Fill))
+                    .spacing(SPACING);
+                if !cards.is_empty() {
+                    top = top.push(widget::column::with_children(cards).spacing(SPACING));
+                }
+                top.into()
+            }
+        };
+        let mut body = widget::column::with_capacity(3)
+            .push(
+                container(top)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding([TOP, SPACING, SPACING, SPACING]),
+            )
+            .push(container(bar).center_x(Length::Fill).padding([0, 0, 96, 0]));
+        if let Some(e) = &self.error {
+            body = body.push(container(text(e.clone())).center_x(Length::Fill).padding(8));
+        }
+        container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    }
+}
+
+impl HomeApp {
+    /// Après chaque message : annonce l'état qui vient de démarrer (SS2), ferme l'annonce
+    /// expirée ou devenue fausse (état fini ou annulé).
+    fn announce_change(
+        &mut self,
+        before: Option<&states::ActiveState>,
+    ) -> cosmic::app::Task<Message> {
+        let now = self.start.elapsed().as_secs_f64();
+        let mut tasks = Vec::new();
+        if let Some(a) = &self.announce {
+            let still = self
+                .engine
+                .active
+                .as_ref()
+                .is_some_and(|x| x.state_id == a.state);
+            if !still || now - a.since >= model::ANNOUNCE_SECS {
+                tasks.push(self.close_announce());
+            }
+        }
+        let wanted = self.look.signals.contains(&StateSignal::Announce);
+        if let Some(state) = model::announced(before, self.engine.active.as_ref())
+            .filter(|id| wanted && self.state(id).is_some())
+        {
+            tasks.push(self.close_announce());
+            let surface = SurfaceId::unique();
+            self.announce = Some(Announce {
+                surface,
+                state,
+                since: now,
+            });
+            tasks.push(cosmic::task::message(cosmic::Action::Surface(
+                cosmic::surface::action::app_layer_shell(
+                    |_| Default::default(),
+                    move |_: &mut HomeApp| SctkLayerSurfaceSettings {
+                        id: surface,
+                        layer: Layer::Overlay,
+                        keyboard_interactivity: KeyboardInteractivity::None,
+                        input_zone: None,
+                        anchor: Anchor::TOP,
+                        output: IcedOutput::Active,
+                        namespace: "phasma-annonce".into(),
+                        size: Some((Some(ANNOUNCE_WIDTH), Some(ANNOUNCE_HEIGHT))),
+                        margin: IcedMargin {
+                            top: 56,
+                            ..IcedMargin::default()
+                        },
+                        exclusive_zone: 0,
+                        size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
+                    },
+                    None,
+                ),
+            )));
+        }
+        cosmic::app::Task::batch(tasks)
+    }
+
+    fn close_announce(&mut self) -> cosmic::app::Task<Message> {
+        match self.announce.take() {
+            Some(a) => destroy_layer_surface(a.surface),
+            None => cosmic::app::Task::none(),
+        }
+    }
+
+    /// « <état> démarre », la raison, Annuler (désactive l'état s'il est toujours actif) et OK.
+    fn announce_view(&self, a: &Announce) -> Element<'_, Message> {
+        let Some(d) = self.state(&a.state) else {
+            return widget::Space::new().into();
+        };
+        let look = &self.look;
+        let color = look.state_color.unwrap_or(look.accent);
+        let dot = container(widget::Space::new())
+            .width(Length::Fixed(12.0))
+            .height(Length::Fixed(12.0))
+            .class(cosmic::theme::Container::custom(move |_| {
+                container::Style {
+                    background: Some(cosmic::iced::Background::Color(look::color(color))),
+                    border: Border {
+                        radius: 6.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }
+            }));
+        let words = widget::column::with_capacity(2)
+            .push(
+                text(format!("{} démarre", d.name))
+                    .size(18)
+                    .font(look::display_font(look.typeface, true)),
+            )
+            .push(text(states::describe(&d.trigger())).size(12))
+            .width(Length::Fill);
+        let cancel = EngineCommand::IfActive(
+            Some(d.id.clone()),
+            Box::new(EngineCommand::Deactivate(DeactivationReason::Manual)),
+        );
+        let row = widget::row::with_capacity(4)
+            .push(dot)
+            .push(words)
+            .push(button::standard("Annuler").on_press(Message::StateCmd(a.surface, cancel)))
+            .push(button::suggested("OK").on_press(Message::CloseAnnounce))
+            .spacing(12)
+            .align_y(Alignment::Center);
+        let panel = look::panel_style(look, 0.94);
+        container(row)
+            .padding([14, 18])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(cosmic::iced::alignment::Vertical::Center)
+            .class(cosmic::theme::Container::custom(move |_| panel))
+            .into()
+    }
+
+    fn handle(&mut self, message: Message) -> cosmic::app::Task<Message> {
         match message {
             Message::Output(out) => return self.output_event(out.0, out.1),
 
@@ -919,6 +1196,7 @@ impl cosmic::Application for HomeApp {
                     s.left = k.min(max);
                 }
             }
+            Message::CloseAnnounce => return self.close_announce(),
             Message::WidgetData(id, result) => {
                 let now = self.start.elapsed().as_secs_f64();
                 let st = self.widget_states.entry(id).or_default();
@@ -938,149 +1216,10 @@ impl cosmic::Application for HomeApp {
         }
         cosmic::app::Task::none()
     }
-
-    fn view(&self) -> Element<'_, Message> {
-        // Pas de fenêtre principale : tout passe par `view_window`.
-        widget::Space::new().into()
-    }
-
-    fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
-        let Some(s) = self.surfaces.get(&id) else {
-            return widget::Space::new().into();
-        };
-        if s.mode == Mode::Drawer && s.left == 0 && self.replacing_state().is_none() {
-            return self.drawer(id, s);
-        }
-        let left_pages = self.left_pages();
-        // Page d'état montrée à la place des apps : page de gauche, ou état qui remplace l'accueil.
-        let state_shown: Option<(&ScreenStateDef, LeftPage)> = if s.left > 0 {
-            left_pages.get(s.left - 1).and_then(|p| {
-                let (LeftPage::Active(sid) | LeftPage::Suspended(sid)) = p;
-                self.state(sid).map(|d| (d, p.clone()))
-            })
-        } else {
-            self.replacing_state()
-                .map(|d| (d, LeftPage::Active(d.id.clone())))
-        };
-        let edit = s.mode == Mode::Edit && state_shown.is_none();
-        let installed = self.installed();
-        let apps = self.home.visible_apps(s.page, &installed);
-        let cards: Vec<Element<'_, Message>> = self
-            .home
-            .pages
-            .get(s.page)
-            .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
-            .unwrap_or_default();
-        let widgets_width = if cards.is_empty() {
-            0.0
-        } else {
-            WIDGET_WIDTH + SPACING
-        };
-        let tiles = apps
-            .iter()
-            .map(|a| {
-                if edit {
-                    self.tile(a, None, Some(id))
-                } else {
-                    self.tile(a, Some(Message::Launch(a.to_string())), None)
-                }
-            })
-            .collect();
-        let grid = self.grid(tiles, s.size.width - widgets_width);
-        // « Apps » et « Modifier » agissent sur les pages d'accueil : cachés sur une page d'état.
-        let mut bar: Vec<Element<'_, Message>> = Vec::new();
-        if state_shown.is_none() {
-            bar.push(
-                button::standard("Apps")
-                    .on_press(Message::SetMode(id, Mode::Drawer))
-                    .into(),
-            );
-        }
-        let mut marks: Vec<Element<'_, Message>> = (1..=left_pages.len())
-            .rev()
-            .map(|k| {
-                let mark = if s.left == k { "◆" } else { "◇" };
-                button::custom(text(mark).size(18))
-                    .class(cosmic::theme::Button::Icon)
-                    .padding([4, 8])
-                    .on_press(Message::GoLeft(id, k))
-                    .into()
-            })
-            .collect();
-        let replaced = self.replacing_state().is_some();
-        let home_pages = if replaced { 1 } else { self.home.pages.len() };
-        marks.extend((0..home_pages).map(|i| {
-            let mark = if s.left == 0 && (replaced || i == s.page) {
-                "●"
-            } else {
-                "○"
-            };
-            button::custom(text(mark).size(18))
-                .class(cosmic::theme::Button::Icon)
-                .padding([4, 8])
-                .on_press(Message::GoTo(id, i))
-                .into()
-        }));
-        let dots = widget::row::with_children(marks).spacing(4);
-        bar.push(dots.into());
-        if edit {
-            bar.push(
-                button::standard("+ Page")
-                    .on_press(Message::AddPage(id))
-                    .into(),
-            );
-            bar.push(
-                button::destructive("Retirer la page")
-                    .on_press(Message::RemovePage(id))
-                    .into(),
-            );
-            bar.push(
-                button::suggested("Terminé")
-                    .on_press(Message::SetMode(id, Mode::Normal))
-                    .into(),
-            );
-        } else if state_shown.is_none() {
-            bar.push(
-                button::standard("Modifier")
-                    .on_press(Message::SetMode(id, Mode::Edit))
-                    .into(),
-            );
-        }
-        let bar = widget::row::with_children(bar)
-            .spacing(12)
-            .align_y(Alignment::Center);
-        let top: Element<'_, Message> = match &state_shown {
-            Some((d, page)) => self.state_page(id, d, page),
-            None => {
-                let mut top = widget::row::with_capacity(2)
-                    .push(container(grid).width(Length::Fill))
-                    .spacing(SPACING);
-                if !cards.is_empty() {
-                    top = top.push(widget::column::with_children(cards).spacing(SPACING));
-                }
-                top.into()
-            }
-        };
-        let mut body = widget::column::with_capacity(3)
-            .push(
-                container(top)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding([TOP, SPACING, SPACING, SPACING]),
-            )
-            .push(container(bar).center_x(Length::Fill).padding([0, 0, 96, 0]));
-        if let Some(e) = &self.error {
-            body = body.push(container(text(e.clone())).center_x(Length::Fill).padding(8));
-        }
-        container(body)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    }
 }
 
 /// Instant présent en ms (horloge murale), pour `activatedAt` / `suspendedAt`.
-fn epoch_ms() -> i64 {
+pub(crate) fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
