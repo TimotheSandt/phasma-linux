@@ -53,10 +53,22 @@ pub fn save(cosmic_dir: &Path, backup: &Path, ids: &[&str]) -> Result<bool, Stri
     if exists(backup) {
         return Ok(false);
     }
-    // Copie dans un dossier temporaire puis renommage : une sauvegarde à moitié faite ne
-    // passe jamais pour complète.
-    let tmp = backup.with_extension("tmp");
+    // Copie dans un dossier temporaire propre à cet écrivain (l'accueil et `phasma-shell style
+    // set` peuvent sauvegarder en même temps), puis renommage : une sauvegarde à moitié faite
+    // ne passe jamais pour complète.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = backup.with_extension(format!("{}.{n}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
+    let result = fill(cosmic_dir, &tmp, ids).and_then(|()| install(&tmp, backup));
+    if !matches!(result, Ok(true)) {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result
+}
+
+/// Copie les réglages dans `tmp`, avec la liste des absents.
+fn fill(cosmic_dir: &Path, tmp: &Path, ids: &[&str]) -> Result<(), String> {
     let mut absent = Vec::new();
     for id in ids {
         let src = cosmic_dir.join(id);
@@ -66,13 +78,35 @@ pub fn save(cosmic_dir: &Path, backup: &Path, ids: &[&str]) -> Result<bool, Stri
             absent.push(*id);
         }
     }
-    std::fs::create_dir_all(&tmp).map_err(|e| at(&tmp, &e))?;
-    std::fs::write(tmp.join(ABSENT), absent.join("\n")).map_err(|e| at(&tmp, &e))?;
+    std::fs::create_dir_all(tmp).map_err(|e| at(tmp, &e))?;
+    std::fs::write(tmp.join(ABSENT), absent.join("\n")).map_err(|e| at(tmp, &e))
+}
+
+/// Pose `tmp` en `backup`. Le premier arrivé gagne (c'est l'état d'avant PHASMA) : si une
+/// sauvegarde complète apparaît entre-temps, la nôtre est jetée (faux). Un dossier incomplet
+/// (reste d'un arrêt brutal) est retiré.
+fn install(tmp: &Path, backup: &Path) -> Result<bool, String> {
     if let Some(parent) = backup.parent() {
         std::fs::create_dir_all(parent).map_err(|e| at(parent, &e))?;
     }
-    std::fs::rename(&tmp, backup).map_err(|e| at(backup, &e))?;
-    Ok(true)
+    let mut last = None;
+    for _ in 0..8 {
+        if exists(backup) {
+            return Ok(false);
+        }
+        match std::fs::rename(tmp, backup) {
+            Ok(()) => return Ok(true),
+            Err(e) => {
+                last = Some(e);
+                // Dossier incomplet à sa place : on l'enlève (s'il vient d'être complété par un
+                // autre, le tour suivant le voit).
+                if backup.is_dir() && !exists(backup) {
+                    let _ = std::fs::remove_dir_all(backup);
+                }
+            }
+        }
+    }
+    Err(last.map_or_else(|| "échec".into(), |e| at(backup, &e)))
 }
 
 /// Remet les réglages sauvegardés et retire la sauvegarde. Sans sauvegarde : rien à faire
@@ -128,6 +162,50 @@ mod tests {
         walk(dir, dir, &mut out);
         out.sort();
         out
+    }
+
+    #[test]
+    fn concurrent_saves_keep_one_complete_copy() {
+        // L'accueil et `phasma-shell style set` peuvent sauvegarder en même temps.
+        let root =
+            std::env::temp_dir().join(format!("phasma-snapshot-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (cosmic, backup) = (root.join("cosmic"), root.join("state/cosmic-avant"));
+        for i in 0..40 {
+            let dir = cosmic.join(COSMIC_IDS[0]).join("v1");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("cle{i}")), "x".repeat(2000)).unwrap();
+        }
+        // Reste d'une sauvegarde interrompue (sans la liste des absents).
+        std::fs::create_dir_all(backup.join("débris")).unwrap();
+        let savers: Vec<_> = (0..6)
+            .map(|_| {
+                let (c, b) = (cosmic.clone(), backup.clone());
+                std::thread::spawn(move || save(&c, &b, &COSMIC_IDS))
+            })
+            .collect();
+        let made: Vec<bool> = savers
+            .into_iter()
+            .map(|t| t.join().unwrap().unwrap())
+            .collect();
+        assert_eq!(made.iter().filter(|m| **m).count(), 1, "{made:?}");
+        assert!(exists(&backup));
+        assert!(!backup.join("débris").exists());
+        assert_eq!(
+            tree(&backup.join(COSMIC_IDS[0])),
+            tree(&cosmic.join(COSMIC_IDS[0]))
+        );
+        let left: Vec<_> = std::fs::read_dir(root.join("state"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(
+            left,
+            vec![std::ffi::OsString::from("cosmic-avant")],
+            "pas de reste"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
