@@ -53,6 +53,12 @@ pub fn backup_dir() -> Option<PathBuf> {
 /// Met COSMIC au style `look` si `enabled`, sinon lui rend les réglages d'avant PHASMA.
 /// Renvoie ce qui a été fait, en une ligne.
 pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, String> {
+    // Un seul à la fois : l'accueil lance chaque mise au style dans un fil, et deux changements
+    // rapprochés écrivaient en même temps le thème de curseurs (même dossier temporaire).
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let home =
         config_home().ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
     let backup = backup_dir().ok_or("dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)")?;
@@ -65,12 +71,12 @@ pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, St
         let p = panel::apply(look, &home, &backup)?;
         cursor::write_theme(&icons, look.cursor, look.accent)?;
         cursor::point_default(&icons, &cursor_backup)?;
-        shortcuts::apply(&home, &keys_backup)?;
+        shortcuts::apply(&home, &keys_backup, look.dashboard)?;
         let cursor_note = cursor::session_override(std::env::var("XCURSOR_THEME").ok().as_deref())
             .map(|t| format!(" ; XCURSOR_THEME={t} passe avant"))
             .unwrap_or_default();
         Ok(format!(
-            "COSMIC : thème {} au style {}, accent {}, barre {} ({}), curseurs {}{cursor_note}, Super ouvre le lanceur PHASMA {}{}",
+            "COSMIC : thème {} au style {}, accent {}, barre {} ({}), curseurs {}{cursor_note}, Super ouvre le lanceur PHASMA {}{}{}",
             if a.light { "clair" } else { "sombre" },
             look.tokens.style.label(),
             a.accent,
@@ -82,6 +88,11 @@ pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, St
             },
             look.cursor.code(),
             look.launcher.code(),
+            if look.dashboard {
+                ", Super + W le tableau de bord WD4"
+            } else {
+                ""
+            },
             if a.saved {
                 format!(" (réglages d'avant gardés dans {})", backup.display())
             } else {

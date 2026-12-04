@@ -308,9 +308,46 @@ fn at(p: &Path, e: &dyn std::fmt::Display) -> String {
 /// Écrit le thème `phasma-curseur` (dans un dossier temporaire, puis renommé) ; les formes que
 /// PHASMA ne dessine pas viennent d'Adwaita.
 pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<PathBuf, String> {
+    // Dossier temporaire propre à cet écrivain : l'accueil et `phasma-shell style set` peuvent
+    // écrire en même temps.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = icons.join(THEME);
-    let tmp = icons.join(format!(".{THEME}.tmp"));
+    let tmp = icons.join(format!(".{THEME}.{}.{n}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
+    let result = fill_theme(&tmp, style, accent).and_then(|()| swap_in(&tmp, &dir));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result.map(|()| dir)
+}
+
+/// Remplace `dir` par `tmp`. Un autre écrivain peut poser le sien entre l'effacement et le
+/// renommage : on réessaie (le dernier arrivé gagne).
+fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
+    let mut last = None;
+    for _ in 0..8 {
+        if dir.exists() {
+            match std::fs::remove_dir_all(dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                // Fichier effacé par l'autre écrivain pendant le parcours : on recommence.
+                Err(e) => {
+                    last = Some(e);
+                    continue;
+                }
+            }
+        }
+        match std::fs::rename(tmp, dir) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.map_or_else(|| "échec".into(), |e| at(dir, &e)))
+}
+
+/// Écrit le thème complet dans `tmp`.
+fn fill_theme(tmp: &Path, style: CursorStyle, accent: Rgba) -> Result<(), String> {
     let cursors = tmp.join("cursors");
     std::fs::create_dir_all(&cursors).map_err(|e| at(&cursors, &e))?;
     std::fs::write(
@@ -321,7 +358,7 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
             style.label()
         ),
     )
-    .map_err(|e| at(&tmp, &e))?;
+    .map_err(|e| at(tmp, &e))?;
     for shape in Shape::ALL {
         let names = shape.names();
         let file = cursors.join(names[0]);
@@ -331,11 +368,7 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
             std::os::unix::fs::symlink(names[0], &link).map_err(|e| at(&link, &e))?;
         }
     }
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
-    }
-    std::fs::rename(&tmp, &dir).map_err(|e| at(&dir, &e))?;
-    Ok(dir)
+    Ok(())
 }
 
 const DEFAULT_THEME: &str = "default/index.theme";
@@ -509,6 +542,36 @@ mod tests {
         assert!(restore(&icons, &backup).unwrap());
         assert!(!icons.join("default").exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_do_not_break_each_other() {
+        // L'accueil et `phasma-shell style set` peuvent écrire le thème en même temps.
+        let icons =
+            std::env::temp_dir().join(format!("phasma-curseurs-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&icons);
+        let writers: Vec<_> = [CursorStyle::Dots, CursorStyle::Ridge]
+            .into_iter()
+            .map(|style| {
+                let icons = icons.clone();
+                std::thread::spawn(move || {
+                    (0..4)
+                        .map(|_| write_theme(&icons, style, ACCENT).map(|_| ()))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap().unwrap();
+        }
+        assert!(icons.join(THEME).join("cursors/default").is_file());
+        let left: Vec<_> = std::fs::read_dir(&icons)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(THEME)], "pas de reste");
+        std::fs::remove_dir_all(&icons).unwrap();
     }
 
     #[test]
