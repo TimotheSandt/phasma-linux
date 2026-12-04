@@ -1,6 +1,6 @@
 # État prouvé — PHASMA Linux
 
-Mis à jour le 2026-12-02.
+Mis à jour le 2026-12-04.
 
 | ID | Preuve |
 |---|---|

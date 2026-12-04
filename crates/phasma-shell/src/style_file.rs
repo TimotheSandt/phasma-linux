@@ -51,6 +51,22 @@ pub fn load(files: &[PathBuf]) -> (StyleSettings, Option<PathBuf>, Vec<String>) 
     (StyleSettings::default(), None, warnings)
 }
 
+/// Réglages à modifier : ceux du fichier de l'utilisateur s'il est valide, sinon (absent) ceux du
+/// système ou du style par défaut. Un fichier de l'utilisateur invalide est refusé : l'écrire
+/// effacerait tous ses autres choix.
+pub fn load_for_edit(user: &Path, others: &[PathBuf]) -> Result<StyleSettings, String> {
+    match std::fs::read_to_string(user) {
+        Ok(t) => from_toml(&t).map_err(|e| {
+            format!(
+                "{} invalide ({e}) : corrigez-le ou supprimez-le avant de le modifier",
+                user.display()
+            )
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(load(others).0),
+        Err(e) => Err(format!("{} : {e}", user.display())),
+    }
+}
+
 pub fn save(file: &Path, s: &StyleSettings) -> Result<(), String> {
     let at = |p: &Path, e: &dyn std::fmt::Display| format!("{} : {e}", p.display());
     if let Some(dir) = file.parent() {
@@ -286,6 +302,27 @@ mod tests {
         set(&mut mine, "style", Some("D1")).unwrap();
         save(&user, &mine).unwrap();
         assert_eq!(load(&[user, vendor]).0, mine);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_invalid_user_file_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("phasma-style-edit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (user, vendor) = (dir.join("style.toml"), dir.join("vendor.toml"));
+        std::fs::write(&vendor, "style = 'SPECTRE'\n").unwrap();
+        // Absent : on part du fichier du système.
+        let s = load_for_edit(&user, std::slice::from_ref(&vendor)).unwrap();
+        assert_eq!(s.style, LauncherStyle::Spectre);
+        // Invalide : refusé, le fichier reste tel quel.
+        std::fs::write(&user, "style = 'D1'\nbar = 'BA9'\n").unwrap();
+        let e = load_for_edit(&user, &[vendor]).unwrap_err();
+        assert!(e.contains("corrigez-le"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(&user).unwrap(),
+            "style = 'D1'\nbar = 'BA9'\n"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

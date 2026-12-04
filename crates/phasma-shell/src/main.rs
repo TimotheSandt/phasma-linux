@@ -634,7 +634,15 @@ fn home() -> Result<(), String> {
             return None;
         }
         *last = now;
-        Some(style_file::load(&style_file::files()).0)
+        // Fichier cassé pendant que l'accueil tourne : signalé, le dernier style valide reste.
+        let others: Vec<PathBuf> = style_file::files().into_iter().skip(1).collect();
+        match style_file::load_for_edit(f, &others) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("attention : {e}");
+                None
+            }
+        }
     });
     // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
     let _file_manager = file_manager::serve();
@@ -936,7 +944,8 @@ fn print_look(l: &phasma_core::style::Look) {
 fn style_change(key: &str, value: Option<&str>) -> Result<(), String> {
     let file = style_file::user_file()
         .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
-    let mut s = load_style();
+    let others: Vec<PathBuf> = style_file::files().into_iter().skip(1).collect();
+    let mut s = style_file::load_for_edit(&file, &others)?;
     style_file::set(&mut s, key, value)?;
     style_file::save(&file, &s)?;
     println!("OK {}", file.display());
