@@ -598,6 +598,27 @@ mod tests {
     }
 
     #[test]
+    fn same_theme_is_not_rewritten() {
+        // L'accueil réécrit le thème à chaque nouveau `Look` : rien à refaire si le style et
+        // l'accent n'ont pas changé.
+        use std::os::unix::fs::MetadataExt;
+        let icons =
+            std::env::temp_dir().join(format!("phasma-curseurs-meme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&icons);
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        let ino = std::fs::metadata(&dir).unwrap().ino();
+        write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().ino(), ino, "pas réécrit");
+        write_theme(&icons, CursorStyle::Ridge, Rgba::rgb(0x00C853)).unwrap();
+        assert_ne!(
+            std::fs::metadata(&dir).unwrap().ino(),
+            ino,
+            "autre accent : réécrit"
+        );
+        std::fs::remove_dir_all(&icons).unwrap();
+    }
+
+    #[test]
     fn interrupted_backup_is_done_again() {
         // Une sauvegarde interrompue (dossier créé, copie ratée) ne doit pas passer pour faite.
         let root =
