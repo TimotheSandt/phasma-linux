@@ -535,6 +535,20 @@ mod tests {
     }
 
     #[test]
+    fn restore_removes_the_theme_even_without_backup() {
+        // Thème écrit, mais `default` jamais pointé dessus (échec entre les deux) : `cosmic off`
+        // retire quand même le thème PHASMA.
+        let root = std::env::temp_dir().join(format!("phasma-curseur-seul-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (icons, backup) = (root.join("icons"), root.join("state/curseur-avant"));
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert!(restore(&icons, &backup).unwrap());
+        assert!(!dir.exists());
+        assert!(!restore(&icons, &backup).unwrap(), "plus rien à remettre");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn interrupted_backup_is_done_again() {
         // Une sauvegarde interrompue (dossier créé, copie ratée) ne doit pas passer pour faite.
         let root =
