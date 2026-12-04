@@ -4154,8 +4154,11 @@ version = "0.1.0"
 dependencies = [
  "cosmic-config",
  "cosmic-theme",
+ "image",
  "phasma-core",
+ "resvg",
  "serde",
+ "xcursor",
 ]
 
 [[package]]
