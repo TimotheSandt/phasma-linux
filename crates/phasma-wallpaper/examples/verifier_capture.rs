@@ -5,6 +5,9 @@
 //! - `parallax <centre> <haut-gauche> <bas-droite> <retour>` : sur la scène de test
 //!   (`crates/phasma-depth/tests/fixtures/scene.png`), la balle rouge du premier plan doit se
 //!   décaler à l'opposé du pointeur d'environ `max_offset_px` (24 px), puis revenir au centre.
+//! - `couleur <capture.png> <#RRGGBB> <pixels-min> [tolérance]` : au moins `pixels-min` pixels de
+//!   cette couleur (à `tolérance` près par composante, 6 par défaut). Sert aux tests des styles
+//!   (`scripts/test-styles-sway.sh`).
 
 use std::process::ExitCode;
 
@@ -60,6 +63,38 @@ fn parallax(paths: &[&str]) -> Result<(), String> {
     }
 }
 
+/// Nombre de pixels proches de `hex` (`#RRGGBB`).
+fn count_color(img: &RgbImage, hex: &str, tol: u8) -> Result<usize, String> {
+    let h = hex.trim_start_matches('#');
+    let v = u32::from_str_radix(h, 16)
+        .ok()
+        .filter(|_| h.len() == 6)
+        .ok_or_else(|| format!("couleur « {hex} » : #RRGGBB"))?;
+    let want = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
+    Ok(img
+        .pixels()
+        .filter(|p| p.0.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= tol))
+        .count())
+}
+
+fn color(path: &str, hex: &str, min: &str, tol: Option<&str>) -> Result<(), String> {
+    let min: usize = min
+        .parse()
+        .map_err(|_| format!("nombre de pixels « {min} »"))?;
+    let tol: u8 = tol
+        .map_or(Ok(6), str::parse)
+        .map_err(|_| "tolérance".to_string())?;
+    let n = count_color(&open(path)?, hex, tol)?;
+    if n >= min {
+        println!("OK {path} : {n} pixel(s) {hex}");
+        Ok(())
+    } else {
+        Err(format!(
+            "{path} : {n} pixel(s) {hex}, au moins {min} attendus"
+        ))
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -69,7 +104,12 @@ fn main() -> ExitCode {
             open(path).and_then(|img| ball(&img).map(|_| ()).ok_or_else(String::new))
         }
         ["parallax", ref rest @ ..] => parallax(rest),
-        _ => Err("usage : verifier_capture balle <png> | parallax <4 png>".into()),
+        ["couleur", path, hex, min] => color(path, hex, min, None),
+        ["couleur", path, hex, min, tol] => color(path, hex, min, Some(tol)),
+        _ => Err(
+            "usage : verifier_capture balle <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol]"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -16,9 +16,7 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
 use cosmic::iced::platform_specific::shell::wayland::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface,
 };
-use cosmic::iced::{
-    Alignment, Background, Border, Color, Length, Limits, Point, Size, Subscription, mouse, window,
-};
+use cosmic::iced::{Alignment, Border, Length, Limits, Point, Size, Subscription, mouse, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, button, container, icon, text};
 use phasma_core::pages::Home;
@@ -30,10 +28,12 @@ use phasma_core::states::{
     TriggerDebouncer,
 };
 
+use crate::look;
 use crate::{
-    FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, SaveEngineFn, SaveFn, Tile,
-    WidgetCard, WidgetReading,
+    FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, ReloadStyleFn,
+    SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
+use phasma_core::style::{Look, StyleSettings};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -98,6 +98,10 @@ struct HomeApp {
     save_engine: SaveEngineFn,
     reload_engine: ReloadEngineFn,
     reload_states: ReloadStatesFn,
+    style: StyleSettings,
+    reload_style: ReloadStyleFn,
+    /// Style retenu : celui de l'utilisateur, ou celui qu'impose l'état actif.
+    look: Look,
     debouncer: TriggerDebouncer,
     /// Dernière évaluation des déclencheurs (s depuis le démarrage).
     last_eval: Option<f64>,
@@ -145,6 +149,12 @@ impl HomeApp {
             // Fond absent ou occupé : on perd le message, sans gêner l'accueil.
             let _ = sock.send_to(msg.encode().as_bytes(), path);
         }
+    }
+
+    /// Recalcule le style retenu (choix ou état actif changés).
+    fn refresh_look(&mut self) {
+        let shown = phasma_core::style::shown_state(&self.engine, &self.states);
+        self.look = self.style.look_for(shown);
     }
 
     fn installed(&self) -> HashSet<&str> {
@@ -234,6 +244,7 @@ impl HomeApp {
                     self.error = None;
                     self.engine = next;
                     self.clamp_left();
+                    self.refresh_look();
                 }
                 Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
             }
@@ -247,6 +258,7 @@ impl HomeApp {
                 Ok(()) => {
                     self.engine = next;
                     self.error = None;
+                    self.refresh_look();
                 }
                 Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
             },
@@ -321,7 +333,7 @@ impl HomeApp {
                 widget::column::with_children(vec![
                     text(d.name.clone())
                         .size(32)
-                        .font(cosmic::font::bold())
+                        .font(look::display_font(self.look.typeface, true))
                         .into(),
                     text(subtitle).size(13).into(),
                 ])
@@ -358,17 +370,10 @@ impl HomeApp {
         if !cards.is_empty() {
             row = row.push(widget::column::with_children(cards).spacing(SPACING));
         }
+        let style = look::panel_style(&self.look, 0.45);
         container(widget::column::with_children(vec![header.into(), row.into()]).spacing(SPACING))
             .padding(16)
-            .class(cosmic::theme::Container::custom(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.35))),
-                text_color: Some(Color::WHITE),
-                border: Border {
-                    radius: 20.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }))
+            .class(cosmic::theme::Container::custom(move |_| style))
             .into()
     }
 
@@ -448,9 +453,11 @@ impl HomeApp {
     fn card(&self, id: &str) -> Option<Element<'_, Message>> {
         let card = self.widgets.get(id)?;
         let st = self.widget_states.get(id);
-        let mut col = widget::column::with_capacity(6)
-            .spacing(4)
-            .push(text(card.label.clone()).size(15).font(cosmic::font::bold()));
+        let mut col = widget::column::with_capacity(6).spacing(4).push(
+            text(card.label.clone())
+                .size(15)
+                .font(look::display_font(self.look.typeface, true)),
+        );
         match st.and_then(|s| s.values.as_ref()) {
             Some(reading) => {
                 for (label, value) in &reading.display {
@@ -471,19 +478,12 @@ impl HomeApp {
         if let Some(e) = st.and_then(|s| s.error.as_ref()) {
             col = col.push(text(e.clone()).size(11));
         }
+        let style = look::card_style(&self.look, false);
         Some(
             container(col)
                 .padding(12)
                 .width(Length::Fixed(WIDGET_WIDTH))
-                .class(cosmic::theme::Container::custom(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
-                    text_color: Some(Color::WHITE),
-                    border: Border {
-                        radius: 16.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }))
+                .class(cosmic::theme::Container::custom(move |_| style))
                 .into(),
         )
     }
@@ -511,15 +511,10 @@ impl HomeApp {
                 .align_x(Alignment::Center),
         )
         .padding([2, 6])
-        .class(cosmic::theme::Container::custom(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
-            text_color: Some(Color::WHITE),
-            border: Border {
-                radius: 8.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }));
+        .class({
+            let style = look::label_style(&self.look);
+            cosmic::theme::Container::custom(move |_| style)
+        });
         let mut parts: Vec<Element<'_, Message>> = vec![picture.into(), label.into()];
         if let Some(sid) = edit {
             let small = |mark: &'static str, msg: Message| -> Element<'_, Message> {
@@ -599,11 +594,11 @@ impl HomeApp {
             .padding([TOP, SPACING, 96.0, SPACING])
             .width(Length::Fill)
             .height(Length::Fill)
-            .class(cosmic::theme::Container::custom(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
-                text_color: Some(Color::WHITE),
-                ..Default::default()
-            }))
+            .class({
+                let mut style = look::panel_style(&self.look, 0.6);
+                style.border = Border::default();
+                cosmic::theme::Container::custom(move |_| style)
+            })
             .into()
     }
 }
@@ -696,13 +691,16 @@ impl cosmic::Application for HomeApp {
             s.set_nonblocking(true).ok()?;
             Some((s, path))
         });
-        let app = Self {
+        let mut app = Self {
             core,
             states: flags.states,
             engine: flags.engine,
             save_engine: flags.save_engine,
             reload_engine: flags.reload_engine,
             reload_states: flags.reload_states,
+            look: flags.style.look(),
+            style: flags.style,
+            reload_style: flags.reload_style,
             debouncer: TriggerDebouncer::new(TriggerDebouncer::DEBOUNCE_MS),
             last_eval: None,
             widgets: flags.widgets,
@@ -718,6 +716,7 @@ impl cosmic::Application for HomeApp {
             start: Instant::now(),
             error: None,
         };
+        app.refresh_look();
         (app, cosmic::app::Task::none())
     }
 
@@ -877,6 +876,10 @@ impl cosmic::Application for HomeApp {
                     self.engine = engine;
                     self.clamp_left();
                 }
+                if let Some(style) = (self.reload_style)() {
+                    self.style = style;
+                }
+                self.refresh_look();
                 let now = self.start.elapsed().as_secs_f64();
                 if self
                     .last_eval

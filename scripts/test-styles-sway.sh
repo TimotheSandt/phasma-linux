@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Test des styles du bureau (LNX-70) sur sway sans écran : l'accueil dessine ses cartes avec les
+# couleurs du style choisi (`phasma-shell style set`), et un Screen State actif impose le sien.
+# Paquets (Ubuntu) : sway grim mesa-vulkan-drivers python3.
+#
+# Usage : scripts/test-styles-sway.sh <dossier-cible-cargo> <dossier-de-sortie>
+set -euo pipefail
+target=$1 out=$2
+mkdir -p "$out"
+run=$(mktemp -d)
+chmod 700 "$run"
+export XDG_RUNTIME_DIR=$run
+printf 'output HEADLESS-1 mode 1280x720 bg #303030 solid_color\n' > "$run/sway.cfg"
+cleanup() { kill $(jobs -p) 2>/dev/null || true; }
+trap cleanup EXIT
+mkdir -p "$run/systeme"
+for d in icons vulkan glvnd egl fonts; do
+  [ -e "/usr/share/$d" ] && ln -s "/usr/share/$d" "$run/systeme/$d"
+done
+export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/systeme XDG_STATE_HOME=$run/state
+mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/phasma"
+printf '[Desktop Entry]\nType=Application\nName=Témoin\nIcon=utilities-terminal\nExec=true\n' \
+  > "$XDG_DATA_HOME/applications/temoin.desktop"
+printf 'home = 0\n[[page]]\napps = ["temoin"]\nwidgets = ["meteo-test"]\n' > "$XDG_CONFIG_HOME/phasma/pages.toml"
+
+# Widget servi par un petit serveur HTTP local (réseau local autorisé explicitement).
+mkdir -p "$run/api"
+cp crates/phasma-core/tests/fixtures/widget-exemple-reponse.json "$run/api/meteo.json"
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$run/api" > "$out/api.log" 2>&1 &
+for _ in $(seq 50); do port=$(grep -o 'port [0-9]*' "$out/api.log" | grep -o '[0-9]*' || true); [ -n "$port" ] && break; sleep 0.1; done
+[ -n "$port" ] || { echo "KO serveur HTTP local"; exit 1; }
+sed -e 's/"meteo-paris"/"meteo-test"/' -e "s#https://api.open-meteo.com[^\"]*#http://127.0.0.1:$port/meteo.json#" \
+  crates/phasma-core/tests/fixtures/widget-exemple.json > "$run/meteo-test.json"
+"$target/phasma-shell" widget-add "$run/meteo-test.json" --reseau-local > /dev/null
+
+# Un état manuel qui remplace l'accueil, avec le style D1 imposé.
+printf '{"id":"course","name":"Course F1","displayMode":"FULL_REPLACE","apps":["temoin"],"widgets":["meteo-test"]}' > "$run/course.json"
+"$target/phasma-shell" state-add "$run/course.json" > /dev/null
+"$target/phasma-shell" state style course D1 | tee "$out/etat.txt"
+
+"$target/phasma-shell" style set style D4 > /dev/null
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+  sway -c "$run/sway.cfg" > "$out/sway.log" 2>&1 &
+for _ in $(seq 50); do [ -S "$run/wayland-1" ] && break; sleep 0.2; done
+export WAYLAND_DISPLAY=wayland-1
+"$target/phasma-shell" home > "$out/accueil.log" 2>&1 &
+accueil=$!
+check() { "$target/examples/verifier_capture" couleur "$@"; }
+# La carte du widget prend la surface du style : D4 « Instrument », papier clair #F4F3F0.
+for _ in $(seq 40); do
+  sleep 0.5; grim "$out/d4.png"
+  check "$out/d4.png" "#F4F3F0" 20000 2 > /dev/null 2>&1 && break
+  kill -0 $accueil || { cat "$out/accueil.log"; exit 1; }
+done
+check "$out/d4.png" "#F4F3F0" 20000 2
+# Changement de style pendant que l'accueil tourne (relu en 2 s) : D1, cartes #161616.
+"$target/phasma-shell" style set style D1 > /dev/null
+sleep 3; grim "$out/d1.png"
+check "$out/d1.png" "#161616" 20000 2
+"$target/phasma-shell" style set style D4 > /dev/null
+sleep 3
+# L'état actif impose D1 : sa page a le liseré de sa couleur (#E5302A) et ses cartes #161616.
+"$target/phasma-shell" state activate course > /dev/null
+sleep 3; grim "$out/etat-d1.png"
+check "$out/etat-d1.png" "#E5302A" 1500 8
+check "$out/etat-d1.png" "#161616" 20000 2
+"$target/phasma-shell" style | tee "$out/style.txt"
+grep -q "Pendant l'état « Course F1 » : Matrice" "$out/style.txt"
+# Fin de l'état : retour au style de l'utilisateur.
+"$target/phasma-shell" state deactivate > /dev/null
+sleep 3; grim "$out/retour.png"
+check "$out/retour.png" "#F4F3F0" 20000 2
+echo "OK styles : D4, D1, style imposé par l'état, retour au style de l'utilisateur"

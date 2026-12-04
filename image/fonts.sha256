@@ -1,0 +1,20 @@
+# Polices du bureau PHASMA (LNX-70, typos TY1 à TY5 de la refonte), toutes sous SIL OFL 1.1.
+# Fichiers de github.com/google/fonts au commit ea38d571f5afd617cab890d5e86377c75ced3e99,
+# téléchargés à la construction de l'image et vérifiés par empreinte (image/fetch-fonts.sh).
+6f4fe7d37853b91df3698daa84cde2dbe1c9695d88c986e6510134910337d426  ofl/doto/Doto[ROND,wght].ttf
+26a7b58bdba6cda8a78ca6e8b3791d8013b8abc6d5e6519f84193893aee02020  ofl/doto/OFL.txt
+95837e182baeeada83368f7748db28357f0a1b75c6b84ff7065b5edf933c8e18  ofl/spacemono/SpaceMono-Regular.ttf
+405e73d41afb7e5906efce206a326af5c956f38e255f35421c260e861e599c59  ofl/spacemono/SpaceMono-Bold.ttf
+8e4ee42b2553e1e01504e61cb0d46d148cd8c9e5eacaa3622a7df2d4f2955b9f  ofl/spacemono/OFL.txt
+323b511be380c8d474ef030686b71aedde501f8d9cd46da558b7c40454372c3f  ofl/unbounded/Unbounded[wght].ttf
+31e5d4e83955e7103c34570dd49b0570ef490800bd65b42923c0dd02445263b3  ofl/unbounded/OFL.txt
+b81b73dcb64df3c230cabade7df6c5773bf863233f24c9ee51087519f1f88b6f  ofl/intertight/InterTight[wght].ttf
+50240ab035cf1b6b3307940235481d515c4b6de3ab1fa843dbe59e7892cb9d58  ofl/intertight/OFL.txt
+498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88  ofl/instrumentserif/InstrumentSerif-Regular.ttf
+129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521  ofl/instrumentserif/OFL.txt
+73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659  ofl/geist/Geist[wght].ttf
+1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f  ofl/geist/OFL.txt
+d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196  ofl/geistmono/GeistMono[wght].ttf
+1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f  ofl/geistmono/OFL.txt
+29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031  ofl/inter/Inter[opsz,wght].ttf
+5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57  ofl/inter/OFL.txt

@@ -876,6 +876,14 @@ pub struct ScreenStateDef {
     pub apps: Vec<String>,
     #[serde(default)]
     pub widgets: Vec<String>,
+    /// Style imposé pendant l'état (nom d'Android, `LauncherStyle`), LNX-70. Gardé tel quel :
+    /// un nom inconnu (style retiré plus tard) donne le style de l'utilisateur, comme sur Android.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_style: Option<String>,
+    /// Couleur de l'état en ARGB (`accentColor` d'Android) : bords teintés, pastille, teinte des
+    /// fenêtres. Absente : l'accent du style retenu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<u32>,
 }
 
 impl ScreenStateDef {
@@ -894,6 +902,19 @@ impl ScreenStateDef {
 
     pub fn trigger(&self) -> StateTrigger {
         StateTrigger::from_value(&self.trigger)
+    }
+
+    /// Style imposé, s'il est connu.
+    pub fn launcher_style(&self) -> Option<crate::style::LauncherStyle> {
+        self.launcher_style
+            .as_deref()
+            .and_then(crate::style::LauncherStyle::from_stored)
+    }
+
+    /// Couleur de l'état, opaque.
+    pub fn accent(&self) -> Option<crate::style::Rgba> {
+        self.accent_color
+            .map(|argb| crate::style::Rgba::from_argb(argb).with_alpha(255))
     }
 
     pub fn rule(&self) -> StateRule {

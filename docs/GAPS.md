@@ -21,3 +21,4 @@
   - `install_verified` (`model.rs`) : pas de `sync_all` avant le renommage ; le modèle du système est reconnu à sa taille, sans recalcul du SHA-256 (choix assumé, à garder en tête) ;
   - workflows : épingler les actions par SHA dans `image.yml` (`packages: write`) ; job `mention` de `claude-review.yml` en `contents: write`, `read` suffirait ;
   - docs : harmoniser « Fait côté code » et « Partiel » dans MILESTONES/FEATURES.
+- **G-17** — Refonte de la DA (L7, LNX-70) : l'accueil prend les couleurs, arrondis et cartes du style, mais ses polices (Doto, Unbounded, Instrument Serif, Geist, Inter Tight) ne sont installées que dans l'image, pas encore reconstruite : en local, la police du système les remplace. Pas encore vu sur un vrai COSMIC. Démo manuelle : `phasma-shell style set style D1`, puis `D4` ; `phasma-shell state style <état> D1` et `phasma-shell state activate <état>` : l'accueil change d'aspect dans les 2 s.

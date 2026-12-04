@@ -70,6 +70,8 @@ jobs:
           scripts/test-fond-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/fond"
       - name: Page d'accueil sur sway sans écran (clic, molette, souris transmise au fond)
         run: scripts/test-accueil-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/accueil"
+      - name: Styles du bureau sur sway sans écran (style choisi, style imposé par un état)
+        run: scripts/test-styles-sway.sh target/debug "$RUNNER_TEMP/demo/styles"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4

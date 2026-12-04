@@ -17,3 +17,13 @@
 | LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Partiel (pages affichées par l'accueil, molette et points pour changer de page ; apps ajoutées, retirées, déplacées et pages ajoutées ou retirées à la souris, vérifié sous sway ; widgets posés en ligne de commande ; pas encore utilisé sur un vrai COSMIC) |
 | LNX-40 | Moteur de Screen States | L5 | Partiel (moteur porté d'Android, états installés en ligne de commande, évalués en continu par l'accueil et affichés : remplacement de l'accueil, page de gauche, pause et reprise ; vérifié sous sway, pas encore sur un vrai COSMIC ; pas d'éditeur graphique) |
 | LNX-50 | ISO installable | L6 | Partiel (ISO construite en CI et démarrée dans une VM jusqu'à l'installateur interactif ; installation complète et vrai PC pas encore faits) |
+| LNX-70 | Styles D1 à D5 au choix (jetons repris d'Android et du rapport), réglages un par un, style imposé par un Screen State | L7 | Partiel (styles, réglages et style par état dans `phasma_core::style`, commandes `style` et `state style`, accueil dessiné au style retenu, vérifié sous sway en CI ; polices livrées dans l'image mais l'image n'est pas encore reconstruite ; pas encore vu sur un vrai COSMIC) |
+| LNX-71 | Thème COSMIC piloté par le style et l'état (accent, arrondi, verre, liseré, fond des apps), remis en partant | L7 | Absent |
+| LNX-72 | Barre et dock BA1 à BA5, pastille d'état SS1, îlot et annonce SS2 | L7 | Absent |
+| LNX-73 | Curseurs CU1 à CU5 (thèmes XCursor livrés dans l'image) | L7 | Absent |
+| LNX-74 | Lanceur PHASMA LA1 à LA4 | L7 | Absent |
+| LNX-75 | Widgets WD1 (entre les couches), WD2 (colonne), WD3 (grille), WD4 (tableau de bord) | L7 | Absent |
+| LNX-76 | Screen States au bureau : bords teintés SS3, éditeur SS4, navigation PX3 | L7 | Absent |
+| LNX-77 | Parallax des pages et des états (fond agrandi, couches à vitesses différentes) | L7 | Absent |
+| LNX-78 | Veille en courbes de niveau VR2, démarrage Plymouth VR3 | L7 | Absent |
+| LNX-79 | Animations des surfaces PHASMA MB1 à MB5, cadre des apps PHASMA FE2 et FE4 | L7 | Absent |
