@@ -26,6 +26,11 @@ pub struct Tile {
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
+    /// Pour la recherche du lanceur (LNX-74) : nom générique et mots-clés traduits.
+    pub generic_name: Option<String>,
+    pub keywords: Vec<String>,
+    /// `Categories=` du `.desktop` (grille LA1).
+    pub categories: Vec<String>,
 }
 
 /// Un widget affichable : identifiant, titre, intervalle de rafraîchissement.
@@ -67,6 +72,11 @@ pub type SaveFn = Arc<dyn Fn(&Home) -> Result<(), String> + Send + Sync>;
 /// Relit les pages : `Some` si le fichier a changé depuis la dernière lecture.
 pub type ReloadFn = Arc<dyn Fn() -> Option<Home> + Send + Sync>;
 
+/// Ouvre un fichier (`file://…`) avec l'app par défaut.
+pub type OpenFn = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+/// Fichiers récents, du plus récent au plus ancien (menu LA4).
+pub type RecentFn = Arc<dyn Fn() -> Vec<phasma_core::launcher::RecentFile> + Send + Sync>;
+
 /// Ce que le shell donne à l'accueil.
 pub struct Flags {
     pub home: Home,
@@ -90,6 +100,10 @@ pub struct Flags {
     pub style: StyleSettings,
     pub reload_style: ReloadStyleFn,
     pub sync_cosmic: SyncCosmicFn,
+    /// Lanceur (LNX-74) : socket où arrive la touche Super, ouverture de fichiers, récents.
+    pub launcher_socket: Option<PathBuf>,
+    pub open: OpenFn,
+    pub recent: RecentFn,
 }
 
 /// Affiche l'accueil jusqu'à la fin de la session. Bloquant.

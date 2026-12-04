@@ -42,6 +42,9 @@ const USAGE: &str = "Usage :
   phasma-shell home
       Affiche la page d'accueil sur chaque écran (apps de la page, points des pages) et
       transmet la souris au fond parallax. Molette ou points : changer de page.
+  phasma-shell launcher
+      Montre ou cache le lanceur PHASMA de l'accueil (touche Super) ; sans accueil, lance celui
+      de COSMIC.
   phasma-shell applet
       Pastille d'état pour la barre de COSMIC (lancée par cosmic-panel) : état actif et liste
       des états (activer, pause, reprendre, désactiver).
@@ -126,6 +129,7 @@ fn main() -> ExitCode {
         ["launch", app] => report(launch(app)),
         ["home"] => report(home()),
         ["applet"] => report(applet()),
+        ["launcher"] => report(launcher()),
         ["pages", rest @ ..] => report(pages(rest)),
         ["widget-add", file] => report(widget_add(file, false)),
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
@@ -509,6 +513,9 @@ fn home() -> Result<(), String> {
                 id: e.id.clone(),
                 name: e.name.clone(),
                 icon: e.icon.clone(),
+                generic_name: e.generic_name.clone(),
+                keywords: e.keywords.clone(),
+                categories: e.categories.clone(),
             };
             (e.id.clone(), tile)
         })
@@ -610,7 +617,53 @@ fn home() -> Result<(), String> {
         style,
         reload_style,
         sync_cosmic: std::sync::Arc::new(phasma_theme::sync),
+        launcher_socket: phasma_core::launcher::socket_path(
+            std::env::var("XDG_RUNTIME_DIR").ok().as_deref(),
+        ),
+        open: Arc::new(open_uri),
+        recent: Arc::new(recent_files),
     })
+}
+
+/// Ouvre un fichier avec l'app par défaut (`xdg-open`), sans attendre.
+fn open_uri(uri: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(uri)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("xdg-open : {e}"))
+}
+
+/// Fichiers récents de l'utilisateur (`$XDG_DATA_HOME/recently-used.xbel`).
+fn recent_files() -> Vec<phasma_core::launcher::RecentFile> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let Some(data) = var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|h| Path::new(&h).join(".local/share")))
+    else {
+        return Vec::new();
+    };
+    std::fs::read_to_string(data.join("recently-used.xbel"))
+        .map(|x| phasma_core::launcher::recent_files(&x, 8))
+        .unwrap_or_default()
+}
+
+/// Touche Super (LNX-74) : demande à l'accueil de montrer ou cacher son lanceur. Accueil absent
+/// (bureau de COSMIC, session sans PHASMA) : le lanceur de COSMIC.
+fn launcher() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let sent = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .is_some_and(|path| {
+            std::os::unix::net::UnixDatagram::unbound()
+                .and_then(|s| s.send_to(phasma_core::launcher::TOGGLE, path))
+                .is_ok()
+        });
+    if sent {
+        return Ok(());
+    }
+    let e = std::process::Command::new("cosmic-launcher").exec();
+    Err(format!("accueil PHASMA absent, et cosmic-launcher : {e}"))
 }
 
 /// Screen States et style, avec leurs relectures, partagés par l'accueil et la pastille.
