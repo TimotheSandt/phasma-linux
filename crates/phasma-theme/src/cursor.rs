@@ -313,6 +313,13 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = icons.join(THEME);
+    // Même style, même accent : le thème en place est déjà le bon.
+    let index = index_theme(style, accent);
+    if dir.join("cursors").is_dir()
+        && std::fs::read_to_string(dir.join("index.theme")).is_ok_and(|t| t == index)
+    {
+        return Ok(dir);
+    }
     let tmp = icons.join(format!(".{THEME}.{}.{n}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let result = fill_theme(&tmp, style, accent).and_then(|()| swap_in(&tmp, &dir));
@@ -325,20 +332,23 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
 /// Remplace `dir` par `tmp`. Un autre écrivain peut poser le sien entre l'effacement et le
 /// renommage : on réessaie (le dernier arrivé gagne).
 fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
+    // L'ancien thème part sous un nom à lui, puis le nouveau prend sa place : un curseur chargé
+    // à ce moment ne manque le thème que le temps d'un renommage. Un autre écrivain peut
+    // remettre un thème entre les deux : on recommence.
+    let old = tmp.with_extension("old");
     let mut last = None;
     for _ in 0..8 {
-        if dir.exists() {
-            match std::fs::remove_dir_all(dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                // Fichier effacé par l'autre écrivain pendant le parcours : on recommence.
-                Err(e) => {
-                    last = Some(e);
-                    continue;
-                }
+        match std::fs::rename(dir, &old) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                last = Some(e);
+                continue;
             }
         }
-        match std::fs::rename(tmp, dir) {
+        let placed = std::fs::rename(tmp, dir);
+        let _ = std::fs::remove_dir_all(&old);
+        match placed {
             Ok(()) => return Ok(()),
             Err(e) => last = Some(e),
         }
@@ -347,18 +357,20 @@ fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
 }
 
 /// Écrit le thème complet dans `tmp`.
+/// `index.theme` du thème : nomme la forme et l'accent, ce qui permet de savoir si le thème en
+/// place est déjà le bon.
+fn index_theme(style: CursorStyle, accent: Rgba) -> String {
+    format!(
+        "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA, accent {accent} (écrits par PHASMA)\nInherits=Adwaita\n",
+        style.code(),
+        style.label()
+    )
+}
+
 fn fill_theme(tmp: &Path, style: CursorStyle, accent: Rgba) -> Result<(), String> {
     let cursors = tmp.join("cursors");
     std::fs::create_dir_all(&cursors).map_err(|e| at(&cursors, &e))?;
-    std::fs::write(
-        tmp.join("index.theme"),
-        format!(
-            "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA (écrits par PHASMA)\nInherits=Adwaita\n",
-            style.code(),
-            style.label()
-        ),
-    )
-    .map_err(|e| at(tmp, &e))?;
+    std::fs::write(tmp.join("index.theme"), index_theme(style, accent)).map_err(|e| at(tmp, &e))?;
     for shape in Shape::ALL {
         let names = shape.names();
         let file = cursors.join(names[0]);
@@ -378,13 +390,8 @@ const ABSENT: &str = "absent";
 /// fois, son `index.theme` est gardé dans `backup` (ou noté absent).
 pub fn point_default(icons: &Path, backup: &Path) -> Result<(), String> {
     let file = icons.join(DEFAULT_THEME);
-    if !backup.exists() {
-        std::fs::create_dir_all(backup).map_err(|e| at(backup, &e))?;
-        if file.is_file() {
-            std::fs::copy(&file, backup.join("index.theme")).map_err(|e| at(&file, &e))?;
-        } else {
-            std::fs::write(backup.join(ABSENT), "").map_err(|e| at(backup, &e))?;
-        }
+    if !backup_complete(backup) {
+        save_default(&file, backup)?;
     }
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| at(parent, &e))?;
@@ -396,11 +403,49 @@ pub fn point_default(icons: &Path, backup: &Path) -> Result<(), String> {
     .map_err(|e| at(&file, &e))
 }
 
+/// Sauvegarde faite jusqu'au bout : elle contient l'ancien `index.theme`, ou la note « absent ».
+fn backup_complete(backup: &Path) -> bool {
+    backup.join("index.theme").is_file() || backup.join(ABSENT).is_file()
+}
+
+/// Sauvegarde du thème `default` écrite à côté puis renommée d'un coup : `backup` n'existe
+/// jamais à moitié. Un reste d'une sauvegarde interrompue est remplacé.
+fn save_default(file: &Path, backup: &Path) -> Result<(), String> {
+    let tmp = backup.with_extension(format!("{}.tmp", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let result = (|| {
+        std::fs::create_dir_all(&tmp).map_err(|e| at(&tmp, &e))?;
+        if file.is_file() {
+            std::fs::copy(file, tmp.join("index.theme")).map_err(|e| at(file, &e))?;
+        } else {
+            std::fs::write(tmp.join(ABSENT), "").map_err(|e| at(&tmp, &e))?;
+        }
+        if backup.exists() {
+            std::fs::remove_dir_all(backup).map_err(|e| at(backup, &e))?;
+        }
+        std::fs::rename(&tmp, backup).map_err(|e| at(backup, &e))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result
+}
+
 /// Remet le thème `default` d'avant PHASMA et retire `phasma-curseur`. Renvoie vrai si quelque
 /// chose a été remis.
 pub fn restore(icons: &Path, backup: &Path) -> Result<bool, String> {
-    if !backup.exists() {
-        return Ok(false);
+    let dir = icons.join(THEME);
+    if !backup_complete(backup) {
+        // Rien de sauvegardé : `default` n'a pas été touché. Reste à retirer le thème PHASMA
+        // (écrit juste avant un échec) et une sauvegarde interrompue.
+        let theme = dir.exists();
+        if theme {
+            std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
+        }
+        if backup.exists() {
+            std::fs::remove_dir_all(backup).map_err(|e| at(backup, &e))?;
+        }
+        return Ok(theme);
     }
     let file = icons.join(DEFAULT_THEME);
     if backup.join(ABSENT).exists() {
@@ -414,7 +459,6 @@ pub fn restore(icons: &Path, backup: &Path) -> Result<bool, String> {
     } else {
         std::fs::copy(backup.join("index.theme"), &file).map_err(|e| at(&file, &e))?;
     }
-    let dir = icons.join(THEME);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
     }
@@ -572,6 +616,61 @@ mod tests {
             .collect();
         assert_eq!(left, vec![std::ffi::OsString::from(THEME)], "pas de reste");
         std::fs::remove_dir_all(&icons).unwrap();
+    }
+
+    #[test]
+    fn same_theme_is_not_rewritten() {
+        // L'accueil réécrit le thème à chaque nouveau `Look` : rien à refaire si le style et
+        // l'accent n'ont pas changé.
+        use std::os::unix::fs::MetadataExt;
+        let icons =
+            std::env::temp_dir().join(format!("phasma-curseurs-meme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&icons);
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        let ino = std::fs::metadata(&dir).unwrap().ino();
+        write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().ino(), ino, "pas réécrit");
+        write_theme(&icons, CursorStyle::Ridge, Rgba::rgb(0x00C853)).unwrap();
+        assert_ne!(
+            std::fs::metadata(&dir).unwrap().ino(),
+            ino,
+            "autre accent : réécrit"
+        );
+        std::fs::remove_dir_all(&icons).unwrap();
+    }
+
+    #[test]
+    fn restore_removes_the_theme_even_without_backup() {
+        // Thème écrit, mais `default` jamais pointé dessus (échec entre les deux) : `cosmic off`
+        // retire quand même le thème PHASMA.
+        let root = std::env::temp_dir().join(format!("phasma-curseur-seul-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (icons, backup) = (root.join("icons"), root.join("state/curseur-avant"));
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert!(restore(&icons, &backup).unwrap());
+        assert!(!dir.exists());
+        assert!(!restore(&icons, &backup).unwrap(), "plus rien à remettre");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn interrupted_backup_is_done_again() {
+        // Une sauvegarde interrompue (dossier créé, copie ratée) ne doit pas passer pour faite.
+        let root =
+            std::env::temp_dir().join(format!("phasma-curseur-coupe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (icons, backup) = (root.join("icons"), root.join("state/curseur-avant"));
+        std::fs::create_dir_all(icons.join("default")).unwrap();
+        let before = "[Icon Theme]\nInherits=JuxCursor,Adwaita\n";
+        std::fs::write(icons.join(DEFAULT_THEME), before).unwrap();
+        std::fs::create_dir_all(&backup).unwrap();
+        point_default(&icons, &backup).unwrap();
+        assert!(restore(&icons, &backup).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(icons.join(DEFAULT_THEME)).unwrap(),
+            before
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
