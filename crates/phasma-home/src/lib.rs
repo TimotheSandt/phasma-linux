@@ -9,6 +9,7 @@
 pub mod model;
 
 mod app;
+pub mod applet;
 mod look;
 mod writer;
 

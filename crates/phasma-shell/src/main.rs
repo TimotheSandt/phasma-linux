@@ -42,6 +42,9 @@ const USAGE: &str = "Usage :
   phasma-shell home
       Affiche la page d'accueil sur chaque écran (apps de la page, points des pages) et
       transmet la souris au fond parallax. Molette ou points : changer de page.
+  phasma-shell applet
+      Pastille d'état pour la barre de COSMIC (lancée par cosmic-panel) : état actif et liste
+      des états (activer, pause, reprendre, désactiver).
   phasma-shell apps [texte]
       Liste les apps installées (identifiant puis nom), filtrées par un texte.
   phasma-shell launch <app>
@@ -123,6 +126,7 @@ fn main() -> ExitCode {
         ["apps", filter @ ..] if filter.len() <= 1 => report(list_apps(filter.first().copied())),
         ["launch", app] => report(launch(app)),
         ["home"] => report(home()),
+        ["applet"] => report(applet()),
         ["pages", rest @ ..] => report(pages(rest)),
         ["widget-add", file] => report(widget_add(file, false)),
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
@@ -579,6 +583,51 @@ fn home() -> Result<(), String> {
             .ok_or_else(|| format!("widget « {id} » non installé"))?;
         widgets_store::fetch_values(w, perms.allows_local(id))
     });
+    let StateSources {
+        states,
+        engine,
+        save_engine,
+        reload_engine,
+        reload_states,
+        style,
+        reload_style,
+    } = state_sources();
+    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
+    let _file_manager = file_manager::serve();
+    phasma_home::run(phasma_home::Flags {
+        home: pages,
+        tiles,
+        launch,
+        reload,
+        save,
+        pointer_socket,
+        widgets,
+        fetch,
+        states,
+        engine,
+        save_engine,
+        reload_engine,
+        reload_states,
+        style,
+        reload_style,
+        sync_cosmic: std::sync::Arc::new(phasma_theme::sync),
+    })
+}
+
+/// Screen States et style, avec leurs relectures, partagés par l'accueil et la pastille.
+struct StateSources {
+    states: Vec<phasma_core::states::ScreenStateDef>,
+    engine: phasma_core::states::EngineState,
+    save_engine: phasma_home::SaveEngineFn,
+    reload_engine: phasma_home::ReloadEngineFn,
+    reload_states: phasma_home::ReloadStatesFn,
+    style: phasma_core::style::StyleSettings,
+    reload_style: phasma_home::ReloadStyleFn,
+}
+
+fn state_sources() -> StateSources {
+    use std::sync::{Arc, Mutex};
+    let modified = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
     // Screen States : définitions relues quand le dossier change, état du moteur relu quand
     // `phasma-shell state …` l'a changé (date du fichier).
     let states_dir = states_store::states_dir();
@@ -650,17 +699,7 @@ fn home() -> Result<(), String> {
             }
         }
     });
-    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
-    let _file_manager = file_manager::serve();
-    phasma_home::run(phasma_home::Flags {
-        home: pages,
-        tiles,
-        launch,
-        reload,
-        save,
-        pointer_socket,
-        widgets,
-        fetch,
+    StateSources {
         states,
         engine,
         save_engine,
@@ -668,7 +707,20 @@ fn home() -> Result<(), String> {
         reload_states,
         style,
         reload_style,
-        sync_cosmic: std::sync::Arc::new(phasma_theme::sync),
+    }
+}
+
+/// Pastille d'état dans la barre de COSMIC (SS1) : lancée par `cosmic-panel`.
+fn applet() -> Result<(), String> {
+    let s = state_sources();
+    phasma_home::applet::run(phasma_home::applet::AppletFlags {
+        states: s.states,
+        engine: s.engine,
+        save_engine: s.save_engine,
+        reload_engine: s.reload_engine,
+        reload_states: s.reload_states,
+        style: s.style,
+        reload_style: s.reload_style,
     })
 }
 

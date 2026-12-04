@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 phasma-core.workspace = true
+serde.workspace = true
 # Même révision que libcosmic (Cargo.lock) : mêmes formats de réglages que COSMIC.
 cosmic-theme = { git = "https://github.com/pop-os/libcosmic.git" }
 cosmic-config = { git = "https://github.com/pop-os/libcosmic.git" }
