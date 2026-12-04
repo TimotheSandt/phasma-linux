@@ -22,7 +22,7 @@
 | LNX-72 | Barre et dock BA1 à BA5, pastille d'état SS1, îlot et annonce SS2 | L7 | Partiel (réglages de cosmic-panel écrits et remis, annonce et pastille vues sous sway ; pas encore vu dans le vrai cosmic-panel, liste de la pastille non testée au clic) |
 | LNX-73 | Curseurs CU1 à CU5 (thèmes XCursor livrés dans l'image) | L7 | Partiel (thème XCursor écrit et relu par le lecteur des compositeurs, vérifié sous sway ; pas encore vu à l'écran sous COSMIC) |
 | LNX-74 | Lanceur PHASMA LA1 à LA4 | L7 | Partiel (lanceur de l'accueil sur la touche Super, LA1 à LA4, testé au clavier et à la souris sous sway ; pas encore vu sous COSMIC) |
-| LNX-75 | Widgets WD1 (entre les couches), WD2 (colonne), WD3 (grille), WD4 (tableau de bord) | L7 | Absent |
+| LNX-75 | Widgets WD1 (entre les couches), WD2 (colonne), WD3 (grille), WD4 (tableau de bord) | L7 | Partiel (WD1 libres déplaçables à la souris, WD2 colonne qui réserve sa place, WD3, WD4 sur Super + W, testés sous sway ; le premier plan du fond devant les widgets avec WS5 manque, G-22 ; pas encore vu sous COSMIC) |
 | LNX-76 | Screen States au bureau : bords teintés SS3, éditeur SS4, navigation PX3 | L7 | Absent |
 | LNX-77 | Parallax des pages et des états (fond agrandi, couches à vitesses différentes) | L7 | Absent |
 | LNX-78 | Veille en courbes de niveau VR2, démarrage Plymouth VR3 | L7 | Absent |

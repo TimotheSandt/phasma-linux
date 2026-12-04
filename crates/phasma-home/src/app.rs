@@ -25,6 +25,7 @@ use phasma_core::pointer::PointerMessage;
 use crate::model::{self, WheelPager};
 
 mod launcher;
+mod widgets;
 use phasma_core::states::{
     self, DeactivationReason, DisplayMode, EngineCommand, EngineState, ScreenStateDef, Transition,
     TriggerDebouncer,
@@ -35,7 +36,7 @@ use crate::{
     FetchFn, Flags, LaunchFn, OpenFn, RecentFn, ReloadEngineFn, ReloadFn, ReloadStatesFn,
     ReloadStyleFn, SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
-use phasma_core::style::{Look, StateSignal, StyleSettings};
+use phasma_core::style::{Look, StateSignal, StyleSettings, WidgetPlacement};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -132,6 +133,17 @@ struct HomeApp {
     launcher_socket: Option<PathBuf>,
     open: OpenFn,
     recent: RecentFn,
+    /// Surfaces de widgets (WD1 libres, WD2 colonne) : leur sorte et la surface d'accueil de
+    /// leur écran (LNX-75).
+    extras: HashMap<SurfaceId, (widgets::Extra, SurfaceId)>,
+    /// Widget libre en cours de déplacement.
+    drag: Option<widgets::Drag>,
+    /// Dernière position du pointeur, et sur quelle surface.
+    cursor: Option<(SurfaceId, Point)>,
+    /// Tableau de bord ouvert (WD4).
+    dashboard: Option<SurfaceId>,
+    /// Taille des surfaces hors accueil (tableau de bord).
+    sizes: HashMap<SurfaceId, Size>,
     start: Instant,
     error: Option<String>,
 }
@@ -177,6 +189,11 @@ enum Message {
     LauncherKey(SurfaceId, launcher::Key),
     /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
     Ignore,
+    /// Super + W : montre ou cache le tableau de bord (WD4).
+    ToggleDashboard,
+    /// Début et fin du déplacement d'un widget libre (WD1).
+    DragStart(SurfaceId, String),
+    DragEnd,
 }
 
 impl HomeApp {
@@ -464,6 +481,10 @@ impl HomeApp {
         for d in &self.states {
             wanted.extend(d.widgets.iter().cloned());
             wanted.extend(d.trigger_widget());
+        }
+        // Tableau de bord ouvert : tous les widgets installés.
+        if self.dashboard.is_some() {
+            wanted.extend(self.widgets.keys().cloned());
         }
         wanted.sort();
         wanted.dedup();
@@ -770,6 +791,11 @@ impl cosmic::Application for HomeApp {
             launcher_socket: flags.launcher_socket,
             open: flags.open,
             recent: flags.recent,
+            extras: HashMap::new(),
+            drag: None,
+            cursor: None,
+            dashboard: None,
+            sizes: HashMap::new(),
             start: Instant::now(),
             error: None,
         };
@@ -823,13 +849,34 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
+        if self.drag.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::DragEnd)
+                }
+                _ => None,
+            }));
+        }
+        if self.dashboard.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key,
+                    ..
+                }) if widgets::dashboard_key(&key) => Some(Message::ToggleDashboard),
+                _ => None,
+            }));
+        }
         Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> cosmic::app::Task<Message> {
         let before = self.engine.active.clone();
         let task = self.handle(message);
-        cosmic::app::Task::batch([task, self.announce_change(before.as_ref())])
+        cosmic::app::Task::batch([
+            task,
+            self.announce_change(before.as_ref()),
+            self.sync_widget_surfaces(),
+        ])
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -843,6 +890,12 @@ impl cosmic::Application for HomeApp {
         }
         if let Some(l) = self.launcher.as_ref().filter(|l| l.surface == id) {
             return self.launcher_view(l);
+        }
+        if self.dashboard == Some(id) {
+            return self.dashboard_view(id);
+        }
+        if let Some((kind, main)) = self.extras.get(&id) {
+            return self.extra_view(*kind, *main);
         }
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
@@ -864,17 +917,28 @@ impl cosmic::Application for HomeApp {
         let edit = s.mode == Mode::Edit && state_shown.is_none();
         let installed = self.installed();
         let apps = self.home.visible_apps(s.page, &installed);
-        let cards: Vec<Element<'_, Message>> = self
-            .home
-            .pages
-            .get(s.page)
-            .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
-            .unwrap_or_default();
-        let widgets_width = if cards.is_empty() {
-            0.0
+        // Cartes à côté des apps : seulement sur la grille (WD3) ; WD1 et WD2 ont leur surface.
+        let cards: Vec<Element<'_, Message>> = if self.look.widgets == WidgetPlacement::Grid {
+            self.home
+                .pages
+                .get(s.page)
+                .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
+                .unwrap_or_default()
         } else {
-            WIDGET_WIDTH + SPACING
+            Vec::new()
         };
+        // La colonne WD2 couvre le bord droit de l'accueil.
+        let column = if self.look.widgets == WidgetPlacement::Column {
+            widgets::COLUMN_WIDTH
+        } else {
+            0.0
+        };
+        let widgets_width = column
+            + if cards.is_empty() {
+                0.0
+            } else {
+                WIDGET_WIDTH + SPACING
+            };
         let tiles = apps
             .iter()
             .map(|a| {
@@ -965,16 +1029,24 @@ impl cosmic::Application for HomeApp {
                 container(top)
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .padding([TOP, SPACING, SPACING, SPACING]),
+                    .padding([TOP, SPACING + column, SPACING, SPACING]),
             )
-            .push(container(bar).center_x(Length::Fill).padding([0, 0, 96, 0]));
+            .push(
+                container(bar)
+                    .center_x(Length::Fill)
+                    .padding([0.0, column, 96.0, 0.0]),
+            );
         if let Some(e) = &self.error {
             body = body.push(container(text(e.clone())).center_x(Length::Fill).padding(8));
         }
-        container(body)
+        let page: Element<'_, Message> = container(body)
             .width(Length::Fill)
             .height(Length::Fill)
-            .into()
+            .into();
+        match self.free_handles(id, s) {
+            Some(handles) => cosmic::iced::widget::stack([page, handles]).into(),
+            None => page,
+        }
     }
 }
 
@@ -1162,6 +1234,8 @@ impl HomeApp {
                 }
             }
             Message::Cursor(id, p) => {
+                self.cursor = Some((id, p));
+                self.drag_move(id, p);
                 if let Some(s) = self.surfaces.get(&id)
                     && s.size.width > 0.0
                 {
@@ -1184,6 +1258,8 @@ impl HomeApp {
             Message::Resized(id, size) => {
                 if let Some(s) = self.surfaces.get_mut(&id) {
                     s.size = size;
+                } else {
+                    self.sizes.insert(id, size);
                 }
                 // Le lanceur vient de s'ouvrir : le clavier va à sa recherche.
                 if self.launcher.as_ref().is_some_and(|l| l.surface == id) {
@@ -1244,6 +1320,9 @@ impl HomeApp {
                 }
             }
             Message::Ignore => {}
+            Message::ToggleDashboard => return self.toggle_dashboard(),
+            Message::DragStart(id, w) => self.drag_start(id, w),
+            Message::DragEnd => self.drag_end(),
             Message::WidgetData(id, result) => {
                 let now = self.start.elapsed().as_secs_f64();
                 let st = self.widget_states.entry(id).or_default();

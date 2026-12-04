@@ -308,20 +308,69 @@ fn at(p: &Path, e: &dyn std::fmt::Display) -> String {
 /// Écrit le thème `phasma-curseur` (dans un dossier temporaire, puis renommé) ; les formes que
 /// PHASMA ne dessine pas viennent d'Adwaita.
 pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<PathBuf, String> {
+    // Dossier temporaire propre à cet écrivain : l'accueil et `phasma-shell style set` peuvent
+    // écrire en même temps.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = icons.join(THEME);
-    let tmp = icons.join(format!(".{THEME}.tmp"));
+    // Même style, même accent : le thème en place est déjà le bon.
+    let index = index_theme(style, accent);
+    if dir.join("cursors").is_dir()
+        && std::fs::read_to_string(dir.join("index.theme")).is_ok_and(|t| t == index)
+    {
+        return Ok(dir);
+    }
+    let tmp = icons.join(format!(".{THEME}.{}.{n}.tmp", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
+    let result = fill_theme(&tmp, style, accent).and_then(|()| swap_in(&tmp, &dir));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    result.map(|()| dir)
+}
+
+/// Remplace `dir` par `tmp`. Un autre écrivain peut poser le sien entre l'effacement et le
+/// renommage : on réessaie (le dernier arrivé gagne).
+fn swap_in(tmp: &Path, dir: &Path) -> Result<(), String> {
+    // L'ancien thème part sous un nom à lui, puis le nouveau prend sa place : un curseur chargé
+    // à ce moment ne manque le thème que le temps d'un renommage. Un autre écrivain peut
+    // remettre un thème entre les deux : on recommence.
+    let old = tmp.with_extension("old");
+    let mut last = None;
+    for _ in 0..8 {
+        match std::fs::rename(dir, &old) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                last = Some(e);
+                continue;
+            }
+        }
+        let placed = std::fs::rename(tmp, dir);
+        let _ = std::fs::remove_dir_all(&old);
+        match placed {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.map_or_else(|| "échec".into(), |e| at(dir, &e)))
+}
+
+/// Écrit le thème complet dans `tmp`.
+/// `index.theme` du thème : nomme la forme et l'accent, ce qui permet de savoir si le thème en
+/// place est déjà le bon.
+fn index_theme(style: CursorStyle, accent: Rgba) -> String {
+    format!(
+        "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA, accent {accent} (écrits par PHASMA)\nInherits=Adwaita\n",
+        style.code(),
+        style.label()
+    )
+}
+
+fn fill_theme(tmp: &Path, style: CursorStyle, accent: Rgba) -> Result<(), String> {
     let cursors = tmp.join("cursors");
     std::fs::create_dir_all(&cursors).map_err(|e| at(&cursors, &e))?;
-    std::fs::write(
-        tmp.join("index.theme"),
-        format!(
-            "[Icon Theme]\nName=PHASMA {} {}\nComment=Curseurs du style PHASMA (écrits par PHASMA)\nInherits=Adwaita\n",
-            style.code(),
-            style.label()
-        ),
-    )
-    .map_err(|e| at(&tmp, &e))?;
+    std::fs::write(tmp.join("index.theme"), index_theme(style, accent)).map_err(|e| at(tmp, &e))?;
     for shape in Shape::ALL {
         let names = shape.names();
         let file = cursors.join(names[0]);
@@ -331,11 +380,7 @@ pub fn write_theme(icons: &Path, style: CursorStyle, accent: Rgba) -> Result<Pat
             std::os::unix::fs::symlink(names[0], &link).map_err(|e| at(&link, &e))?;
         }
     }
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| at(&dir, &e))?;
-    }
-    std::fs::rename(&tmp, &dir).map_err(|e| at(&dir, &e))?;
-    Ok(dir)
+    Ok(())
 }
 
 const DEFAULT_THEME: &str = "default/index.theme";
@@ -541,6 +586,57 @@ mod tests {
         assert!(restore(&icons, &backup).unwrap());
         assert!(!icons.join("default").exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_do_not_break_each_other() {
+        // L'accueil et `phasma-shell style set` peuvent écrire le thème en même temps.
+        let icons =
+            std::env::temp_dir().join(format!("phasma-curseurs-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&icons);
+        let writers: Vec<_> = [CursorStyle::Dots, CursorStyle::Ridge]
+            .into_iter()
+            .map(|style| {
+                let icons = icons.clone();
+                std::thread::spawn(move || {
+                    (0..4)
+                        .map(|_| write_theme(&icons, style, ACCENT).map(|_| ()))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap().unwrap();
+        }
+        assert!(icons.join(THEME).join("cursors/default").is_file());
+        let left: Vec<_> = std::fs::read_dir(&icons)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(THEME)], "pas de reste");
+        std::fs::remove_dir_all(&icons).unwrap();
+    }
+
+    #[test]
+    fn same_theme_is_not_rewritten() {
+        // L'accueil réécrit le thème à chaque nouveau `Look` : rien à refaire si le style et
+        // l'accent n'ont pas changé.
+        use std::os::unix::fs::MetadataExt;
+        let icons =
+            std::env::temp_dir().join(format!("phasma-curseurs-meme-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&icons);
+        let dir = write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        let ino = std::fs::metadata(&dir).unwrap().ino();
+        write_theme(&icons, CursorStyle::Ridge, ACCENT).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().ino(), ino, "pas réécrit");
+        write_theme(&icons, CursorStyle::Ridge, Rgba::rgb(0x00C853)).unwrap();
+        assert_ne!(
+            std::fs::metadata(&dir).unwrap().ino(),
+            ino,
+            "autre accent : réécrit"
+        );
+        std::fs::remove_dir_all(&icons).unwrap();
     }
 
     #[test]

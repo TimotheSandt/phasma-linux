@@ -39,6 +39,7 @@ cargo run -p phasma-shell -- launcher   # lanceur PHASMA de l'accueil (touche Su
 cargo run -p phasma-shell -- applet   # pastille d'état (SS1) : lancée par cosmic-panel ; seule, s'ouvre en fenêtre
 scripts/test-styles-sway.sh target/debug /tmp/styles   # styles sur sway sans écran (après cargo build --examples --bins)
 scripts/test-lanceur-sway.sh target/debug /tmp/lanceur   # lanceur sur sway sans écran (wtype requis)
+scripts/test-widgets-sway.sh target/debug <modèle.onnx> /tmp/widgets   # widgets WD1, WD2, WD4 sur sway (wtype, jq)
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond

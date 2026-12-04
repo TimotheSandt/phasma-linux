@@ -45,6 +45,8 @@ const USAGE: &str = "Usage :
   phasma-shell launcher
       Montre ou cache le lanceur PHASMA de l'accueil (touche Super) ; sans accueil, lance celui
       de COSMIC.
+  phasma-shell dashboard
+      Montre ou cache le tableau de bord des widgets (WD4, Super + W) de l'accueil.
   phasma-shell applet
       Pastille d'état pour la barre de COSMIC (lancée par cosmic-panel) : état actif et liste
       des états (activer, pause, reprendre, désactiver).
@@ -57,6 +59,8 @@ const USAGE: &str = "Usage :
   phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
   phasma-shell pages new [après-page] | delete <page> | home <page>
   phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
+  phasma-shell pages place <page> <widget> <x> <y>
+      Place d'un widget libre (WD1), en fractions de l'écran de 0 à 1 (coin haut-gauche).
       Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
   phasma-shell widget-add <widget.json> [--reseau-local]
       Installe un widget (format Android) dans ~/.config/phasma/widgets. --reseau-local
@@ -131,6 +135,7 @@ fn main() -> ExitCode {
         ["home"] => report(home()),
         ["applet"] => report(applet()),
         ["launcher"] => report(launcher()),
+        ["dashboard"] => report(dashboard()),
         ["pages", rest @ ..] => report(pages(rest)),
         ["widget-add", file] => report(widget_add(file, false)),
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
@@ -667,6 +672,16 @@ fn launcher() -> Result<(), String> {
     Err(format!("accueil PHASMA absent, et cosmic-launcher : {e}"))
 }
 
+/// Super + W : demande à l'accueil de montrer ou cacher le tableau de bord (WD4).
+fn dashboard() -> Result<(), String> {
+    let path = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .ok_or("XDG_RUNTIME_DIR absent")?;
+    std::os::unix::net::UnixDatagram::unbound()
+        .and_then(|s| s.send_to(phasma_core::launcher::DASHBOARD, &path))
+        .map(|_| ())
+        .map_err(|e| format!("accueil PHASMA absent ({}) : {e}", path.display()))
+}
+
 /// Screen States et style, avec leurs relectures, partagés par l'accueil et la pastille.
 struct StateSources {
     states: Vec<phasma_core::states::ScreenStateDef>,
@@ -1148,6 +1163,18 @@ fn pages(args: &[&str]) -> Result<(), String> {
             home.remove_widget(page_index(page)?, w).map_err(e)?;
             true
         }
+        ["place", page, w, x, y] => {
+            let num = |v: &str| {
+                v.replace(',', ".")
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|f| (0.0..=1.0).contains(f))
+                    .ok_or_else(|| format!("« {v} » : une fraction de 0 à 1 attendue"))
+            };
+            home.set_spot(page_index(page)?, w, num(x)?, num(y)?)
+                .map_err(e)?;
+            true
+        }
         ["home", page] => {
             let i = page_index(page)?;
             if i >= home.pages.len() {
@@ -1186,7 +1213,8 @@ fn pages(args: &[&str]) -> Result<(), String> {
             println!("  {name} [{id}]");
         }
         for w in &page.widgets {
-            println!("  widget : {w}");
+            let [x, y] = page.spot(w);
+            println!("  widget : {w} (libre en {x:.2} {y:.2})");
         }
         let missing = page.apps.len() - home.visible_apps(i, &installed).len();
         if missing > 0 {
