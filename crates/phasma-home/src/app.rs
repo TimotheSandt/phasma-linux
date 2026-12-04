@@ -31,7 +31,7 @@ use phasma_core::states::{
 use crate::look;
 use crate::{
     FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, ReloadStyleFn,
-    SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
+    SaveEngineFn, SaveFn, SyncCosmicFn, Tile, WidgetCard, WidgetReading,
 };
 use phasma_core::style::{Look, StyleSettings};
 
@@ -102,6 +102,10 @@ struct HomeApp {
     reload_style: ReloadStyleFn,
     /// Style retenu : celui de l'utilisateur, ou celui qu'impose l'état actif.
     look: Look,
+    sync_cosmic: SyncCosmicFn,
+    /// Dernier style envoyé à COSMIC (et s'il fallait l'appliquer), pour n'écrire qu'aux
+    /// changements.
+    synced: Option<(Look, bool)>,
     debouncer: TriggerDebouncer,
     /// Dernière évaluation des déclencheurs (s depuis le démarrage).
     last_eval: Option<f64>,
@@ -155,6 +159,17 @@ impl HomeApp {
     fn refresh_look(&mut self) {
         let shown = phasma_core::style::shown_state(&self.engine, &self.states);
         self.look = self.style.look_for(shown);
+        // COSMIC suit le style retenu (LNX-71) : écrit hors de l'interface, seulement s'il a
+        // changé.
+        let wanted = (self.look.clone(), self.style.cosmic);
+        if self.synced.as_ref() != Some(&wanted) {
+            let (sync, look, on) = (self.sync_cosmic.clone(), wanted.0.clone(), wanted.1);
+            std::thread::spawn(move || match sync(&look, on) {
+                Ok(msg) => eprintln!("{msg}"),
+                Err(e) => eprintln!("COSMIC non mis au style : {e}"),
+            });
+            self.synced = Some(wanted);
+        }
     }
 
     fn installed(&self) -> HashSet<&str> {
@@ -701,6 +716,8 @@ impl cosmic::Application for HomeApp {
             look: flags.style.look(),
             style: flags.style,
             reload_style: flags.reload_style,
+            sync_cosmic: flags.sync_cosmic,
+            synced: None,
             debouncer: TriggerDebouncer::new(TriggerDebouncer::DEBOUNCE_MS),
             last_eval: None,
             widgets: flags.widgets,

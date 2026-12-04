@@ -4122,12 +4122,22 @@ dependencies = [
  "phasma-depth",
  "phasma-home",
  "phasma-net",
+ "phasma-theme",
  "phasma-wallpaper",
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
  "url",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "phasma-theme"
+version = "0.1.0"
+dependencies = [
+ "cosmic-config",
+ "cosmic-theme",
+ "phasma-core",
 ]
 
 [[package]]

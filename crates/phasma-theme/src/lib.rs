@@ -1,0 +1,92 @@
+//! Le style PHASMA appliqué à COSMIC (LNX-71) : on écrit les réglages que COSMIC sait lire
+//! (thème clair ou sombre, accent, arrondis, verre, liseré de la fenêtre active, fond des apps,
+//! police), exactement comme le fait `cosmic-settings`, sans modifier COSMIC (Q-07).
+//!
+//! Avant la première écriture, les réglages de l'utilisateur sont copiés tels quels
+//! ([`snapshot`]) ; `restore` les remet à l'identique.
+
+pub mod snapshot;
+pub mod theme;
+
+use std::path::{Path, PathBuf};
+
+/// Dossier de réglages de l'utilisateur (`$XDG_CONFIG_HOME`, sinon `~/.config`), d'après les
+/// variables données.
+pub fn config_home_for(xdg_config_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    match (
+        xdg_config_home.filter(|v| !v.is_empty()),
+        home.filter(|v| !v.is_empty()),
+    ) {
+        (Some(x), _) => Some(PathBuf::from(x)),
+        (None, Some(h)) => Some(Path::new(h).join(".config")),
+        (None, None) => None,
+    }
+}
+
+pub fn config_home() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var(k).ok();
+    config_home_for(var("XDG_CONFIG_HOME").as_deref(), var("HOME").as_deref())
+}
+
+/// Dossier où sont gardés les réglages de COSMIC d'avant PHASMA
+/// (`$XDG_STATE_HOME/phasma/cosmic-avant`).
+pub fn backup_dir_for(xdg_state_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    match (
+        xdg_state_home.filter(|v| !v.is_empty()),
+        home.filter(|v| !v.is_empty()),
+    ) {
+        (Some(x), _) => Some(Path::new(x).join("phasma/cosmic-avant")),
+        (None, Some(h)) => Some(Path::new(h).join(".local/state/phasma/cosmic-avant")),
+        (None, None) => None,
+    }
+}
+
+pub fn backup_dir() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var(k).ok();
+    backup_dir_for(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref())
+}
+
+/// Met COSMIC au style `look` si `enabled`, sinon lui rend les réglages d'avant PHASMA.
+/// Renvoie ce qui a été fait, en une ligne.
+pub fn sync(look: &phasma_core::style::Look, enabled: bool) -> Result<String, String> {
+    let home =
+        config_home().ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let backup = backup_dir().ok_or("dossier d'état introuvable (ni XDG_STATE_HOME ni HOME)")?;
+    if enabled {
+        let a = theme::apply(look, &home, &backup)?;
+        Ok(format!(
+            "COSMIC : thème {} au style {}, accent {}{}",
+            if a.light { "clair" } else { "sombre" },
+            look.tokens.style.label(),
+            a.accent,
+            if a.saved {
+                format!(" (réglages d'avant gardés dans {})", backup.display())
+            } else {
+                String::new()
+            }
+        ))
+    } else if theme::restore(&home, &backup)? {
+        Ok("COSMIC : réglages d'avant PHASMA remis".into())
+    } else {
+        Ok("COSMIC : rien à remettre".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folders_follow_xdg() {
+        assert_eq!(config_home_for(Some("/x"), Some("/h")), Some("/x".into()));
+        assert_eq!(
+            config_home_for(Some(""), Some("/h")),
+            Some("/h/.config".into())
+        );
+        assert_eq!(
+            backup_dir_for(None, Some("/h")),
+            Some("/h/.local/state/phasma/cosmic-avant".into())
+        );
+        assert_eq!(backup_dir_for(None, None), None);
+    }
+}
