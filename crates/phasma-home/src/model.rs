@@ -130,6 +130,38 @@ pub fn spaces_position(
     }
 }
 
+/// Place de la page montrée, pour le glissement du fond (LNX-77) : de -1 à 1 sur chaque axe.
+/// PX1 (`spaces` faux) : une seule file à l'horizontale, des pages d'états (à gauche) à la
+/// dernière page de l'accueil. PX3 : les pages de l'accueil à l'horizontale, l'accueil puis les
+/// états à la verticale. Une seule place sur un axe : 0 (centre).
+pub fn view_fraction(
+    left: usize,
+    page: usize,
+    left_count: usize,
+    pages: usize,
+    spaces: bool,
+) -> (f64, f64) {
+    let spread = |i: usize, n: usize| {
+        if n <= 1 {
+            0.0
+        } else {
+            (2.0 * i.min(n - 1) as f64 / (n - 1) as f64) - 1.0
+        }
+    };
+    let pages = pages.max(1);
+    let left = left.min(left_count);
+    if spaces {
+        (spread(page, pages), spread(left, left_count + 1))
+    } else {
+        let at = if left > 0 {
+            left_count - left
+        } else {
+            left_count + page
+        };
+        (spread(at, left_count + pages), 0.0)
+    }
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
@@ -172,6 +204,24 @@ mod tests {
         // Aucun état : la verticale reste sur l'accueil ; un état disparu ramène à l'accueil.
         assert_eq!(spaces_position(0, 0, V, true, 0, 2), (0, 0));
         assert_eq!(spaces_position(2, 0, V, false, 0, 2), (0, 0));
+    }
+
+    #[test]
+    fn view_follows_the_page_shown() {
+        // Une seule page, sans état : centre.
+        assert_eq!(view_fraction(0, 0, 0, 1, false), (0.0, 0.0));
+        // PX1 : deux états à gauche, trois pages ; la file va de l'état le plus lointain (-1) à la
+        // dernière page (1).
+        assert_eq!(view_fraction(2, 0, 2, 3, false), (-1.0, 0.0));
+        assert_eq!(view_fraction(0, 0, 2, 3, false), (0.0, 0.0));
+        assert_eq!(view_fraction(0, 2, 2, 3, false), (1.0, 0.0));
+        // PX3 : pages à l'horizontale, accueil (-1) puis états à la verticale.
+        assert_eq!(view_fraction(0, 1, 2, 3, true), (0.0, -1.0));
+        assert_eq!(view_fraction(2, 1, 2, 3, true), (0.0, 1.0));
+        assert_eq!(view_fraction(1, 0, 2, 3, true), (-1.0, 0.0));
+        // Sans état, la verticale reste au centre ; une place hors limites est ramenée.
+        assert_eq!(view_fraction(0, 9, 0, 2, true), (1.0, 0.0));
+        assert_eq!(view_fraction(5, 0, 1, 2, true), (-1.0, 1.0));
     }
 
     #[test]
