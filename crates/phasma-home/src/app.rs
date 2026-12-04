@@ -31,7 +31,7 @@ use phasma_core::states::{
 use crate::look;
 use crate::{
     FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, ReloadStyleFn,
-    SaveEngineFn, SaveFn, SyncCosmicFn, Tile, WidgetCard, WidgetReading,
+    SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
 use phasma_core::style::{Look, StateSignal, StyleSettings};
 
@@ -105,10 +105,11 @@ struct HomeApp {
     reload_style: ReloadStyleFn,
     /// Style retenu : celui de l'utilisateur, ou celui qu'impose l'état actif.
     look: Look,
-    sync_cosmic: SyncCosmicFn,
     /// Dernier style envoyé à COSMIC (et s'il fallait l'appliquer), pour n'écrire qu'aux
     /// changements.
     synced: Option<(Look, bool)>,
+    /// Fil unique des écritures dans COSMIC (dans l'ordre, la dernière demande gagne).
+    cosmic_writer: crate::writer::LatestWriter<(Look, bool)>,
     debouncer: TriggerDebouncer,
     /// Dernière évaluation des déclencheurs (s depuis le démarrage).
     last_eval: Option<f64>,
@@ -177,12 +178,12 @@ impl HomeApp {
         // COSMIC suit le style retenu (LNX-71) : écrit hors de l'interface, seulement s'il a
         // changé.
         let wanted = (self.look.clone(), self.style.cosmic);
+        // Écriture précédente en échec : on redemande.
+        if self.cosmic_writer.take_failed() {
+            self.synced = None;
+        }
         if self.synced.as_ref() != Some(&wanted) {
-            let (sync, look, on) = (self.sync_cosmic.clone(), wanted.0.clone(), wanted.1);
-            std::thread::spawn(move || match sync(&look, on) {
-                Ok(msg) => eprintln!("{msg}"),
-                Err(e) => eprintln!("COSMIC non mis au style : {e}"),
-            });
+            self.cosmic_writer.send(wanted.clone());
             self.synced = Some(wanted);
         }
     }
@@ -731,7 +732,10 @@ impl cosmic::Application for HomeApp {
             look: flags.style.look(),
             style: flags.style,
             reload_style: flags.reload_style,
-            sync_cosmic: flags.sync_cosmic,
+            cosmic_writer: {
+                let sync = flags.sync_cosmic;
+                crate::writer::LatestWriter::new(move |(look, on): &(Look, bool)| sync(look, *on))
+            },
             synced: None,
             debouncer: TriggerDebouncer::new(TriggerDebouncer::DEBOUNCE_MS),
             last_eval: None,
