@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use phasma_core::style::{
-    BarLayout, CursorStyle, LauncherLayout, LauncherStyle, Motion, RADIUS_RANGE, Rgba, StateSignal,
-    StyleSettings, Typeface, WidgetLook, WidgetPlacement, WindowFrame,
+    BarLayout, CursorStyle, LauncherLayout, LauncherStyle, Motion, Parallax, RADIUS_RANGE, Rgba,
+    StateSignal, StyleSettings, Typeface, WidgetLook, WidgetPlacement, WindowFrame,
 };
 
 pub const VENDOR_FILE: &str = "/usr/share/phasma/style.toml";
@@ -82,7 +82,7 @@ pub fn save(file: &Path, s: &StyleSettings) -> Result<(), String> {
 
 /// Réglages modifiables par `style set <clé> <valeur>` et `style reset <clé>`.
 pub const KEYS: &str = "style, accent, radius, typeface, bar, frame, cursor, launcher, widgets, \
-                        widget-look, motion, signals, dashboard, reduce-motion, cosmic";
+                        widget-look, motion, parallax, signals, dashboard, reduce-motion, cosmic";
 
 fn on_off(v: &str) -> Result<bool, String> {
     match v {
@@ -180,6 +180,11 @@ pub fn set(s: &mut StyleSettings, key: &str, value: Option<&str>) -> Result<(), 
         ("motion", v) => {
             s.motion = v
                 .map(|v| coded(v, Motion::parse, Motion::ALL, Motion::code))
+                .transpose()?;
+        }
+        ("parallax", v) => {
+            s.parallax = v
+                .map(|v| coded(v, Parallax::parse, Parallax::ALL, Parallax::code))
                 .transpose()?;
         }
         ("signals", Some(v)) => {

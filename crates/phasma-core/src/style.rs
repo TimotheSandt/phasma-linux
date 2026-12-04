@@ -412,6 +412,17 @@ coded_enum! {
 }
 
 coded_enum! {
+    /// Navigation entre les pages et les Screen States, et sens du parallax qui la suit (PX1,
+    /// PX3 ; PX2 écarté par Timothe en Q-06).
+    Parallax {
+        /// Tout à l'horizontale : les états à gauche de l'accueil, les pages à droite.
+        Slide = "PX1", "Couches qui glissent";
+        /// Pages à l'horizontale, Screen States actifs à la verticale (Q-06, redéfini).
+        Spaces = "PX3", "Pages à l'horizontale, états à la verticale";
+    }
+}
+
+coded_enum! {
     /// Aspect des cartes de widget (WS1 à WS5, comme Android).
     WidgetLook {
         /// Carte pleine.
@@ -661,6 +672,8 @@ pub struct StyleSettings {
     pub widget_look: Option<WidgetLook>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<Motion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parallax: Option<Parallax>,
     /// Signaux d'un état actif (SS1 à SS3). Par défaut : pastille et annonce (conseil de Q-06).
     pub signals: Vec<StateSignal>,
     /// Tableau de bord (WD4, Super + W).
@@ -685,6 +698,7 @@ impl Default for StyleSettings {
             widgets: None,
             widget_look: None,
             motion: None,
+            parallax: None,
             signals: vec![StateSignal::Pill, StateSignal::Announce],
             dashboard: true,
             reduce_motion: false,
@@ -707,6 +721,7 @@ pub struct Look {
     pub widgets: WidgetPlacement,
     pub widget_look: WidgetLook,
     pub motion: Motion,
+    pub parallax: Parallax,
     pub signals: Vec<StateSignal>,
     pub dashboard: bool,
     /// Couleur de l'état actif (bords teintés, teinte des fenêtres, pastille), s'il y en a un.
@@ -719,7 +734,8 @@ impl StyleSettings {
     /// Réglages vus pendant un Screen State qui impose `state_style` (règle d'Android T-110) :
     /// `None` ou le même style gardent tout ; un autre style apporte son accent, son arrondi, sa
     /// police, son cadre, son curseur, ses cartes de widget et ses animations. Restent ceux de
-    /// l'utilisateur : place de la barre, lanceur, place des widgets, signaux, tableau de bord.
+    /// l'utilisateur : place de la barre, lanceur, place des widgets, navigation (PX), signaux,
+    /// tableau de bord.
     pub fn for_state(&self, state_style: Option<LauncherStyle>) -> Self {
         match state_style {
             Some(s) if s != self.style => Self {
@@ -759,6 +775,7 @@ impl StyleSettings {
             widgets: self.widgets.unwrap_or(t.widgets),
             widget_look: self.widget_look.unwrap_or(t.widget_look),
             motion,
+            parallax: self.parallax.unwrap_or(Parallax::Slide),
             signals: self.signals.clone(),
             dashboard: self.dashboard,
             state_color: None,

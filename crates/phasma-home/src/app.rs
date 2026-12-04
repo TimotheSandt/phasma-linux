@@ -24,6 +24,7 @@ use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
 
+mod edges;
 mod launcher;
 mod widgets;
 use phasma_core::states::{
@@ -36,7 +37,7 @@ use crate::{
     FetchFn, Flags, LaunchFn, OpenFn, RecentFn, ReloadEngineFn, ReloadFn, ReloadStatesFn,
     ReloadStyleFn, SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
-use phasma_core::style::{Look, StateSignal, StyleSettings, WidgetPlacement};
+use phasma_core::style::{Look, Parallax, StateSignal, StyleSettings, WidgetPlacement};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -136,6 +137,8 @@ struct HomeApp {
     /// Surfaces de widgets (WD1 libres, WD2 colonne) : leur sorte et la surface d'accueil de
     /// leur écran (LNX-75).
     extras: HashMap<SurfaceId, (widgets::Extra, SurfaceId)>,
+    /// Bords teintés (SS3) : surface de bord → surface d'accueil de son écran.
+    edges: HashMap<SurfaceId, SurfaceId>,
     /// Widget libre en cours de déplacement.
     drag: Option<widgets::Drag>,
     /// Dernière position du pointeur, et sur quelle surface.
@@ -162,7 +165,8 @@ enum Message {
     Output(Box<(OutputEvent, WlOutput)>),
     Launch(String),
     GoTo(SurfaceId, usize),
-    Wheel(SurfaceId, f32),
+    /// Molette en lignes, à l'horizontale et à la verticale (positif = vers la droite, le bas).
+    Wheel(SurfaceId, f32, f32),
     Cursor(SurfaceId, Point),
     CursorLeft(SurfaceId),
     Resized(SurfaceId, Size),
@@ -792,6 +796,7 @@ impl cosmic::Application for HomeApp {
             open: flags.open,
             recent: flags.recent,
             extras: HashMap::new(),
+            edges: HashMap::new(),
             drag: None,
             cursor: None,
             dashboard: None,
@@ -812,13 +817,11 @@ impl cosmic::Application for HomeApp {
             cosmic::iced::Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if status == event::Status::Ignored =>
             {
-                let lines = match delta {
-                    mouse::ScrollDelta::Lines { x, y } => -(if y.abs() >= x.abs() { y } else { x }),
-                    mouse::ScrollDelta::Pixels { x, y } => {
-                        -(if y.abs() >= x.abs() { y } else { x }) / 40.0
-                    }
+                let (x, y) = match delta {
+                    mouse::ScrollDelta::Lines { x, y } => (-x, -y),
+                    mouse::ScrollDelta::Pixels { x, y } => (-x / 40.0, -y / 40.0),
                 };
-                Some(Message::Wheel(id, lines))
+                Some(Message::Wheel(id, x, y))
             }
             cosmic::iced::Event::Window(window::Event::Resized(size)) => {
                 Some(Message::Resized(id, size))
@@ -876,6 +879,7 @@ impl cosmic::Application for HomeApp {
             task,
             self.announce_change(before.as_ref()),
             self.sync_widget_surfaces(),
+            self.sync_edges(),
         ])
     }
 
@@ -896,6 +900,9 @@ impl cosmic::Application for HomeApp {
         }
         if let Some((kind, main)) = self.extras.get(&id) {
             return self.extra_view(*kind, *main);
+        }
+        if self.edges.contains_key(&id) {
+            return self.edges_view();
         }
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
@@ -1215,21 +1222,30 @@ impl HomeApp {
                     self.error = None;
                 }
             }
-            Message::Wheel(id, lines) => {
+            Message::Wheel(id, x, y) => {
                 let now = self.start.elapsed().as_secs_f64();
                 let left_count = self.left_pages().len();
-                let replaced = self.replacing_state().is_some();
-                let pages = &self.home;
+                let pages = if self.replacing_state().is_some() {
+                    1
+                } else {
+                    self.home.pages.len()
+                };
+                let spaces = self.look.parallax == Parallax::Spaces;
+                let (axis, lines) = if y.abs() >= x.abs() {
+                    (model::Axis::Vertical, y)
+                } else {
+                    (model::Axis::Horizontal, x)
+                };
                 if let Some(s) = self.surfaces.get_mut(&id)
                     && let Some(forward) = s.pager.scroll(lines, now)
                 {
-                    (s.left, s.page) = model::scroll_position(
-                        s.left,
-                        s.page,
-                        forward,
-                        left_count,
-                        if replaced { 1 } else { pages.pages.len() },
-                    );
+                    (s.left, s.page) = if spaces {
+                        model::spaces_position(s.left, s.page, axis, forward, left_count, pages)
+                    } else {
+                        // PX1 : une seule file, de la plus lointaine page d'état à la dernière
+                        // page de l'accueil ; les deux sens de la molette la parcourent.
+                        model::scroll_position(s.left, s.page, forward, left_count, pages)
+                    };
                     self.error = None;
                 }
             }

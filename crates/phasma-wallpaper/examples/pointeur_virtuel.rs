@@ -1,7 +1,8 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
 //! (taille donnée en arguments), `clic` (bouton gauche), `appui` puis `lache` (bouton tenu,
-//! pour glisser) ou `molette <crans>` (vers le bas si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
+//! pour glisser), `molette <crans>` (vers le bas si positif) ou `molette-h <crans>` (vers la
+//! droite si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
 //!
 //! ```sh
@@ -94,18 +95,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{}", line.trim());
             continue;
         }
-        if let Some(n) = line.trim().strip_prefix("molette ") {
+        let wheel = line
+            .trim()
+            .strip_prefix("molette ")
+            .map(|n| (wl_pointer::Axis::VerticalScroll, n))
+            .or_else(|| {
+                line.trim()
+                    .strip_prefix("molette-h ")
+                    .map(|n| (wl_pointer::Axis::HorizontalScroll, n))
+            });
+        if let Some((axis, n)) = wheel {
             let crans: i32 = n.trim().parse()?;
             pointer.axis_source(wl_pointer::AxisSource::Wheel);
-            pointer.axis_discrete(
-                time(),
-                wl_pointer::Axis::VerticalScroll,
-                15.0 * f64::from(crans),
-                crans,
-            );
+            pointer.axis_discrete(time(), axis, 15.0 * f64::from(crans), crans);
             pointer.frame();
             queue.roundtrip(&mut State)?;
-            println!("molette {crans}");
+            println!("{}", line.trim());
             continue;
         }
         let mut it = line.split_whitespace().map(str::parse::<u32>);

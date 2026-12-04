@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=États de PHASMA
+Name[en]=PHASMA states
+Comment=Créer et modifier les Screen States : quand ils démarrent, ce qu'ils changent
+Comment[en]=Create and edit Screen States: when they start, what they change
+Exec=phasma-shell states-editor
+Icon=preferences-desktop-theme-symbolic
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=PHASMA;Screen State;état;planning;

@@ -94,6 +94,42 @@ pub fn scroll_position(
     }
 }
 
+/// Sens d'un geste de molette (ou de pavé tactile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+/// Navigation PX3 : à l'horizontale, on change de page de l'accueil (la page d'un Screen State
+/// est seule, l'horizontale n'y fait rien) ; à la verticale, on passe de l'accueil (`left` = 0)
+/// aux pages des états actifs ou en pause (1 = le plus proche), vers le bas si `forward`. La
+/// page de l'accueil est gardée pour le retour.
+pub fn spaces_position(
+    left: usize,
+    page: usize,
+    axis: Axis,
+    forward: bool,
+    left_count: usize,
+    pages: usize,
+) -> (usize, usize) {
+    let last = pages.saturating_sub(1);
+    let page = page.min(last);
+    match axis {
+        Axis::Horizontal if left == 0 => {
+            let page = if forward {
+                (page + 1).min(last)
+            } else {
+                page.saturating_sub(1)
+            };
+            (0, page)
+        }
+        Axis::Horizontal => (left.min(left_count), page),
+        Axis::Vertical if forward => ((left + 1).min(left_count), page),
+        Axis::Vertical => (left.saturating_sub(1).min(left_count), page),
+    }
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
@@ -117,6 +153,26 @@ pub fn announced(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_pages_across_states_down() {
+        use Axis::{Horizontal as H, Vertical as V};
+        // Deux pages d'accueil, deux états : l'horizontale tourne les pages, sans aller aux états.
+        assert_eq!(spaces_position(0, 0, H, true, 2, 2), (0, 1));
+        assert_eq!(spaces_position(0, 1, H, true, 2, 2), (0, 1));
+        assert_eq!(spaces_position(0, 0, H, false, 2, 2), (0, 0));
+        // La verticale descend vers les états en gardant la page, et remonte à l'accueil.
+        assert_eq!(spaces_position(0, 1, V, true, 2, 2), (1, 1));
+        assert_eq!(spaces_position(1, 1, V, true, 2, 2), (2, 1));
+        assert_eq!(spaces_position(2, 1, V, true, 2, 2), (2, 1));
+        assert_eq!(spaces_position(2, 1, V, false, 2, 2), (1, 1));
+        assert_eq!(spaces_position(1, 1, V, false, 2, 2), (0, 1));
+        // Sur la page d'un état, l'horizontale ne fait rien.
+        assert_eq!(spaces_position(1, 0, H, true, 2, 2), (1, 0));
+        // Aucun état : la verticale reste sur l'accueil ; un état disparu ramène à l'accueil.
+        assert_eq!(spaces_position(0, 0, V, true, 0, 2), (0, 0));
+        assert_eq!(spaces_position(2, 0, V, false, 0, 2), (0, 0));
+    }
 
     #[test]
     fn one_notch_turns_one_page() {

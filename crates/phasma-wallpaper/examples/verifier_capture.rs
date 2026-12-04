@@ -10,6 +10,9 @@
 //! - `couleur <capture.png> <#RRGGBB> <pixels-min> [tolérance]` : au moins `pixels-min` pixels de
 //!   cette couleur (à `tolérance` près par composante, 6 par défaut). Sert aux tests des styles
 //!   (`scripts/test-styles-sway.sh`).
+//! - `ecart <a.png> <b.png>` : affiche le nombre de pixels qui diffèrent entre deux captures de
+//!   même taille (navigation de `scripts/test-etats-sway.sh`).
+//! - `pixel <capture.png> <x> <y>` : affiche la couleur d'un pixel en `#RRGGBB`.
 
 use std::process::ExitCode;
 
@@ -119,8 +122,26 @@ fn main() -> ExitCode {
         }),
         ["couleur", path, hex, min] => color(path, hex, min, None),
         ["couleur", path, hex, min, tol] => color(path, hex, min, Some(tol)),
+        ["ecart", a, b] => open(a).and_then(|a| {
+            let b = open(b)?;
+            if a.dimensions() != b.dimensions() {
+                return Err("captures de tailles différentes".into());
+            }
+            let n = a.pixels().zip(b.pixels()).filter(|(p, q)| p != q).count();
+            println!("{n}");
+            Ok(())
+        }),
+        ["pixel", path, x, y] => open(path).and_then(|img| {
+            let at = |v: &str| v.parse::<u32>().map_err(|e| format!("{v} : {e}"));
+            let (x, y) = (at(x)?, at(y)?);
+            let p = img
+                .get_pixel_checked(x, y)
+                .ok_or_else(|| format!("({x}, {y}) hors de la capture"))?;
+            println!("#{:02X}{:02X}{:02X}", p[0], p[1], p[2]);
+            Ok(())
+        }),
         _ => Err(
-            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol]"
+            "usage : verifier_capture balle <png> | balle-info <png> | parallax <4 png> | couleur <png> <#RRGGBB> <min> [tol] | ecart <png> <png> | pixel <png> <x> <y>"
                 .into(),
         ),
     };
