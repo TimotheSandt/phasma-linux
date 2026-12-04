@@ -7,6 +7,7 @@ mod file_manager;
 mod pages_file;
 mod settings;
 mod states_store;
+mod style_file;
 mod widgets_store;
 
 use std::path::{Path, PathBuf};
@@ -65,7 +66,16 @@ const USAGE: &str = "Usage :
       Liste les Screen States, leur déclencheur, et l'état actif ou suspendu.
   phasma-shell state activate <état> | deactivate | suspend | resume <état> | dismiss <état>
       Active à la main, désactive définitivement, met en pause (page à gauche), reprend, ou
-      retire un état en pause. L'accueil applique le changement dans les 2 s.";
+      retire un état en pause. L'accueil applique le changement dans les 2 s.
+  phasma-shell state style <état> <style|aucun>
+      Style imposé pendant l'état (D1 à D5, ou MATRIX, STRATA, SPECTRE, INSTRUMENT, INDEX).
+  phasma-shell style
+      Style du bureau retenu (~/.config/phasma/style.toml), et celui de l'état actif.
+  phasma-shell style set <réglage> <valeur> | style reset <réglage>
+      Réglages : style (D1 à D5), accent (#RRGGBB), radius (0 à 32), typeface, bar (BA1 à BA5),
+      frame (FE1 à FE5), cursor (CU1 à CU5), launcher (LA1 à LA4), widgets (WD1 à WD3),
+      widget-look (WS1 à WS5), motion (MB1 à MB5), signals (SS1,SS2,SS3), dashboard,
+      reduce-motion, cosmic (on/off). « reset » revient à la valeur du style.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -115,7 +125,11 @@ fn main() -> ExitCode {
         ["widget-test", id] => report(widget_test(id)),
         ["state-add", file] => report(state_add(file)),
         ["states"] => report(list_states()),
+        ["state", "style", id, style] => report(state_style(id, style)),
         ["state", rest @ ..] => report(state_command(rest)),
+        ["style"] => report(show_style()),
+        ["style", "set", key, value] => report(style_change(key, Some(value))),
+        ["style", "reset", key] => report(style_change(key, None)),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -608,6 +622,20 @@ fn home() -> Result<(), String> {
         *last = now;
         Some(states_store::load_engine(f).0)
     });
+    // Style (LNX-70) : relu quand le fichier de l'utilisateur change.
+    let style = load_style();
+    let style_path = style_file::user_file();
+    let style_last = Mutex::new(style_path.as_deref().and_then(modified));
+    let reload_style: phasma_home::ReloadStyleFn = Arc::new(move || {
+        let f = style_path.as_deref()?;
+        let now = modified(f);
+        let mut last = style_last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        Some(style_file::load(&style_file::files()).0)
+    });
     // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
     let _file_manager = file_manager::serve();
     phasma_home::run(phasma_home::Flags {
@@ -624,6 +652,8 @@ fn home() -> Result<(), String> {
         save_engine,
         reload_engine,
         reload_states,
+        style,
+        reload_style,
     })
 }
 
@@ -806,6 +836,112 @@ fn state_command(args: &[&str]) -> Result<(), String> {
         }
         Transition::Rejected(r) => Err(format!("refusé : {r:?}")),
     }
+}
+
+fn state_style(id: &str, style: &str) -> Result<(), String> {
+    let style = match style {
+        "aucun" | "none" => None,
+        s => Some(phasma_core::style::LauncherStyle::parse(s).ok_or_else(|| {
+            format!("style « {s} » : D1 à D5, MATRIX, STRATA, SPECTRE, INSTRUMENT, INDEX ou aucun")
+        })?),
+    };
+    let all = installed_states()?;
+    if !all.contains_key(id) {
+        return Err(format!(
+            "Screen State « {id} » inconnu (voir phasma-shell states)"
+        ));
+    }
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    style_file::set_state_style(&dir.join(format!("{id}.json")), style)?;
+    match style {
+        Some(s) => println!("OK {id} : style {} imposé pendant l'état", s.label()),
+        None => println!("OK {id} : style de l'utilisateur pendant l'état"),
+    }
+    Ok(())
+}
+
+fn load_style() -> phasma_core::style::StyleSettings {
+    let (s, _, warnings) = style_file::load(&style_file::files());
+    for w in warnings {
+        eprintln!("attention : {w}");
+    }
+    s
+}
+
+fn show_style() -> Result<(), String> {
+    let (settings, source, warnings) = style_file::load(&style_file::files());
+    for w in warnings {
+        eprintln!("attention : {w}");
+    }
+    match &source {
+        Some(f) => println!("Réglages : {}", f.display()),
+        None => println!("Réglages : aucun fichier, style par défaut"),
+    }
+    let states: Vec<_> = installed_states()?.into_values().collect();
+    let (engine, _) = states_store::load_engine(&engine_file()?);
+    let shown = phasma_core::style::shown_state(&engine, &states);
+    let look = settings.look_for(shown);
+    print_look(&look);
+    if let Some(d) = shown {
+        println!(
+            "Pendant l'état « {} » : {}",
+            d.name,
+            d.launcher_style()
+                .map_or("style de l'utilisateur", |s| s.label())
+        );
+    }
+    Ok(())
+}
+
+fn print_look(l: &phasma_core::style::Look) {
+    let t = &l.tokens;
+    let code = t.style.code().map(|c| format!("{c} ")).unwrap_or_default();
+    println!("Style : {code}{} ({})", t.style.label(), t.style.name());
+    println!(
+        "  accent {} · arrondi {} · police {:?}",
+        l.accent, l.radius, l.typeface
+    );
+    println!("  barre {} {}", l.bar.code(), l.bar.label());
+    println!("  fenêtres {} {}", l.frame.code(), l.frame.label());
+    println!("  curseur {} {}", l.cursor.code(), l.cursor.label());
+    println!("  lanceur {} {}", l.launcher.code(), l.launcher.label());
+    println!(
+        "  widgets {} {} · cartes {} {}{}",
+        l.widgets.code(),
+        l.widgets.label(),
+        l.widget_look.code(),
+        l.widget_look.label(),
+        if l.dashboard {
+            " · tableau de bord WD4"
+        } else {
+            ""
+        }
+    );
+    println!("  animations {} {}", l.motion.code(), l.motion.label());
+    let sig: Vec<&str> = l.signals.iter().map(|s| s.code()).collect();
+    println!(
+        "  signaux des états : {}",
+        if sig.is_empty() {
+            "aucun".into()
+        } else {
+            sig.join(", ")
+        }
+    );
+    if let (Some(name), Some(c)) = (&l.state_name, l.state_color) {
+        println!("  état actif : {name} (couleur {c})");
+    }
+}
+
+fn style_change(key: &str, value: Option<&str>) -> Result<(), String> {
+    let file = style_file::user_file()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let mut s = load_style();
+    style_file::set(&mut s, key, value)?;
+    style_file::save(&file, &s)?;
+    println!("OK {}", file.display());
+    print_look(&s.look());
+    Ok(())
 }
 
 /// Numéro de page donné par l'utilisateur (1 = première) → index.
