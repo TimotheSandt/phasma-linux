@@ -84,23 +84,47 @@ pub fn rows(states: &[ScreenStateDef], engine: &EngineState) -> Vec<Row> {
     out
 }
 
+/// Applique une commande de la liste à l'état du moteur et l'enregistre ; renvoie l'erreur à
+/// montrer, s'il y en a une. L'état est d'abord relu sur disque : l'accueil ou
+/// `phasma-shell state …` a pu le changer depuis la dernière relecture (toutes les 2 s), et la
+/// commande ne doit pas écraser ce changement.
+fn run_command(
+    engine: &mut EngineState,
+    reload: &ReloadEngineFn,
+    save: &SaveEngineFn,
+    cmd: &EngineCommand,
+    now: i64,
+) -> Option<String> {
+    if let Some(fresh) = reload() {
+        *engine = fresh;
+    }
+    match states::reduce(engine, cmd, now) {
+        Transition::Applied(next) => match save(&next) {
+            Ok(()) => {
+                *engine = next;
+                None
+            }
+            Err(e) => Some(format!("non enregistré : {e}")),
+        },
+        Transition::Unchanged => None,
+        Transition::Rejected(r) => Some(format!("refusé : {r:?}")),
+    }
+}
+
 impl StateApplet {
     fn state(&self, id: &str) -> Option<&ScreenStateDef> {
         self.flags.states.iter().find(|d| d.id == id)
     }
 
     fn command(&mut self, cmd: &EngineCommand) {
-        match states::reduce(&self.flags.engine, cmd, crate::app::epoch_ms()) {
-            Transition::Applied(next) => match (self.flags.save_engine)(&next) {
-                Ok(()) => {
-                    self.flags.engine = next;
-                    self.error = None;
-                }
-                Err(e) => self.error = Some(format!("non enregistré : {e}")),
-            },
-            Transition::Unchanged => {}
-            Transition::Rejected(r) => self.error = Some(format!("refusé : {r:?}")),
-        }
+        let flags = &mut self.flags;
+        self.error = run_command(
+            &mut flags.engine,
+            &flags.reload_engine,
+            &flags.save_engine,
+            cmd,
+            crate::app::epoch_ms(),
+        );
     }
 
     fn list(&self) -> Element<'_, Message> {
@@ -379,5 +403,36 @@ mod tests {
             ]
         );
         assert_eq!(rows(&[], &engine), vec![], "état inconnu : rien");
+    }
+    #[test]
+    fn command_starts_from_the_engine_on_disk() {
+        use std::sync::{Arc, Mutex};
+        // Sur disque, « b » vient d'être activé par l'accueil ; l'applet ne l'a pas encore relu.
+        let activate = |id: &str| EngineCommand::Activate {
+            state_id: id.into(),
+            source: ActivationSource::User,
+            ends_with_event: false,
+        };
+        let Transition::Applied(on_disk) =
+            states::reduce(&EngineState::default(), &activate("b"), 1)
+        else {
+            panic!()
+        };
+        let disk = Arc::new(Mutex::new(Some(on_disk)));
+        let d = Arc::clone(&disk);
+        let reload: ReloadEngineFn = Arc::new(move || d.lock().unwrap().take());
+        let saved = Arc::new(Mutex::new(None));
+        let s = Arc::clone(&saved);
+        let save: SaveEngineFn = Arc::new(move |e| {
+            *s.lock().unwrap() = Some(e.clone());
+            Ok(())
+        });
+        let mut stale = EngineState::default();
+        // Pause depuis la pastille : elle porte sur « b », pas sur l'état périmé (aucun actif).
+        let err = run_command(&mut stale, &reload, &save, &EngineCommand::SuspendActive, 2);
+        assert_eq!(err, None);
+        let written = saved.lock().unwrap().clone().expect("écrit");
+        assert!(written.is_suspended("b"), "{written:?}");
+        assert_eq!(stale, written);
     }
 }
