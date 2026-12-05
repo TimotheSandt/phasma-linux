@@ -7,6 +7,7 @@ mod file_manager;
 mod pages_file;
 mod settings;
 mod states_store;
+mod style_file;
 mod widgets_store;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +42,20 @@ const USAGE: &str = "Usage :
   phasma-shell home
       Affiche la page d'accueil sur chaque écran (apps de la page, points des pages) et
       transmet la souris au fond parallax. Molette ou points : changer de page.
+  phasma-shell launcher
+      Montre ou cache le lanceur PHASMA de l'accueil (touche Super) ; sans accueil, lance celui
+      de COSMIC.
+  phasma-shell dashboard
+      Montre ou cache le tableau de bord des widgets (WD4, Super + W) de l'accueil.
+  phasma-shell sleep
+      Montre tout de suite la veille de l'accueil (VR2) : contours des couches du fond et heure
+      sur noir. Elle vient seule après quelques minutes sans activité (style set sleep).
+  phasma-shell boot-theme <dossier> [<image> [mêmes options que wallpaper]]
+      Écrit dans <dossier> les trois couches du démarrage (VR3, thème Plymouth « phasma ») :
+      couche-0.png (fond) à couche-2.png, réduites, depuis le fond du système par défaut.
+  phasma-shell applet
+      Pastille d'état pour la barre de COSMIC (lancée par cosmic-panel) : état actif et liste
+      des états (activer, pause, reprendre, désactiver).
   phasma-shell apps [texte]
       Liste les apps installées (identifiant puis nom), filtrées par un texte.
   phasma-shell launch <app>
@@ -51,6 +66,8 @@ const USAGE: &str = "Usage :
   phasma-shell pages new [après-page] | delete <page> | home <page>
   phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
       Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
+  phasma-shell pages place <page> <widget> <x> <y>
+      Place d'un widget libre (WD1), en fractions de l'écran de 0 à 1 (coin haut-gauche).
   phasma-shell widget-add <widget.json> [--reseau-local]
       Installe un widget (format Android) dans ~/.config/phasma/widgets. --reseau-local
       l'autorise à appeler la machine ou le réseau local (refusé sinon).
@@ -65,7 +82,26 @@ const USAGE: &str = "Usage :
       Liste les Screen States, leur déclencheur, et l'état actif ou suspendu.
   phasma-shell state activate <état> | deactivate | suspend | resume <état> | dismiss <état>
       Active à la main, désactive définitivement, met en pause (page à gauche), reprend, ou
-      retire un état en pause. L'accueil applique le changement dans les 2 s.";
+      retire un état en pause. L'accueil applique le changement dans les 2 s.
+  phasma-shell states-editor [état]
+      Ouvre l'éditeur des Screen States (SS4) : quand (à la main, planning, condition), alors
+      (style imposé, couleur, priorité, affichage), frise de la semaine et aperçu.
+  phasma-shell state style <état> <style|aucun>
+      Style imposé pendant l'état (D1 à D5, ou MATRIX, STRATA, SPECTRE, INSTRUMENT, INDEX).
+  phasma-shell style
+      Style du bureau retenu (~/.config/phasma/style.toml), et celui de l'état actif.
+  phasma-shell style set <réglage> <valeur> | style reset <réglage>
+      Réglages : style (D1 à D5), accent (#RRGGBB), radius (0 à 32), typeface, bar (BA1 à BA5),
+      frame (FE1 à FE5), cursor (CU1 à CU5), launcher (LA1 à LA4), widgets (WD1 à WD3),
+      widget-look (WS1 à WS5), motion (MB1 à MB5), parallax (PX1, PX3 : pages à l'horizontale,
+      Screen States à la verticale), signals (SS1,SS2,SS3), dashboard,
+      reduce-motion, cosmic (on/off), sleep (minutes avant la veille VR2, 1 à 240, ou off).
+      « reset » revient à la valeur du style.
+      Avec cosmic on (défaut), le thème de COSMIC suit le style ; cosmic off remet les réglages
+      de COSMIC d'avant PHASMA (gardés dans ~/.local/state/phasma/cosmic-avant) : un réglage
+      changé dans COSMIC entre-temps (thème, barre) est perdu.
+  phasma-shell style apply
+      Applique tout de suite le style retenu à COSMIC (ou remet ses réglages si cosmic off).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -108,6 +144,13 @@ fn main() -> ExitCode {
         ["apps", filter @ ..] if filter.len() <= 1 => report(list_apps(filter.first().copied())),
         ["launch", app] => report(launch(app)),
         ["home"] => report(home()),
+        ["applet"] => report(applet()),
+        ["states-editor"] => report(states_editor(None)),
+        ["states-editor", id] => report(states_editor(Some(id))),
+        ["launcher"] => report(launcher()),
+        ["dashboard"] => report(dashboard()),
+        ["sleep"] => report(sleep()),
+        ["boot-theme", dir, rest @ ..] => report(boot_theme(dir, rest)),
         ["pages", rest @ ..] => report(pages(rest)),
         ["widget-add", file] => report(widget_add(file, false)),
         ["widget-add", file, "--reseau-local"] => report(widget_add(file, true)),
@@ -115,7 +158,12 @@ fn main() -> ExitCode {
         ["widget-test", id] => report(widget_test(id)),
         ["state-add", file] => report(state_add(file)),
         ["states"] => report(list_states()),
+        ["state", "style", id, style] => report(state_style(id, style)),
         ["state", rest @ ..] => report(state_command(rest)),
+        ["style"] => report(show_style()),
+        ["style", "set", key, value] => report(style_change(key, Some(value))),
+        ["style", "reset", key] => report(style_change(key, None)),
+        ["style", "apply"] => report(style_apply()),
         ["model"] => report(
             phasma_depth::model::ensure_model()
                 .map(|p| println!("{}", p.display()))
@@ -310,10 +358,61 @@ fn wallpaper(a: &DepthArgs) -> Result<(), String> {
         image.width(),
         image.height()
     );
-    let socket =
-        phasma_core::pointer::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref());
+    let runtime = std::env::var("XDG_RUNTIME_DIR").ok();
+    if let Some(path) = phasma_core::sleep::contour_path(runtime.as_deref())
+        && let Err(e) = write_contours(&layers, &path)
+    {
+        eprintln!("Attention : contours de la veille non écrits ({e})");
+    }
+    let socket = phasma_core::pointer::socket_path(runtime.as_deref());
     phasma_wallpaper::run(layers, ParallaxConfig::default(), socket.as_deref())
         .map_err(|e| e.to_string())
+}
+
+/// Contours des couches pour la veille de l'accueil (VR2), écrits d'un coup (fichier temporaire
+/// puis renommage) : l'accueil ne lit jamais un fichier à moitié écrit.
+fn write_contours(layers: &[image::RgbaImage], path: &Path) -> Result<(), String> {
+    let (w, h) = layers.first().map_or((0, 0), |l| l.dimensions());
+    let (cw, ch) = phasma_core::sleep::contour_size(w, h);
+    let mask = phasma_depth::contours::contour_mask(layers, cw, ch);
+    let tmp = path.with_extension(format!("{}.tmp.png", std::process::id()));
+    mask.save(&tmp).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+/// Nombre de couches du démarrage (VR3) : le thème Plymouth les attend toutes les trois.
+const BOOT_LAYERS: usize = 3;
+/// Côté le plus long des couches du démarrage : elles vont dans l'initramfs, petites donc.
+const BOOT_SIDE: u32 = 1280;
+
+/// Couches du démarrage (VR3) : le fond par défaut (ou l'image donnée), en trois couches réduites.
+fn boot_theme(dir: &str, rest: &[&str]) -> Result<(), String> {
+    let mut a = if rest.is_empty() {
+        wallpaper_settings()?.0
+    } else {
+        DepthArgs::parse(rest, false)?
+    };
+    a.layers = BOOT_LAYERS;
+    let (image, _, layers) = compute_layers(&a)?;
+    let dir = Path::new(dir);
+    std::fs::create_dir_all(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+    let long = image.width().max(image.height()).max(1);
+    let scale = (BOOT_SIDE as f64 / long as f64).min(1.0);
+    let side = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    let (w, h) = (side(image.width()), side(image.height()));
+    for (i, layer) in layers.iter().enumerate() {
+        let small = image::imageops::resize(layer, w, h, image::imageops::FilterType::Triangle);
+        let path = dir.join(format!("couche-{i}.png"));
+        small
+            .save(&path)
+            .map_err(|e| format!("{} : {e}", path.display()))?;
+        println!("  {}", path.display());
+    }
+    println!("OK démarrage : {} couche(s) {w}x{h}", layers.len());
+    Ok(())
 }
 
 /// Profondeur depuis le cache si possible, sinon calculée avec MiDaS puis mise en cache.
@@ -486,6 +585,9 @@ fn home() -> Result<(), String> {
                 id: e.id.clone(),
                 name: e.name.clone(),
                 icon: e.icon.clone(),
+                generic_name: e.generic_name.clone(),
+                keywords: e.keywords.clone(),
+                categories: e.categories.clone(),
             };
             (e.id.clone(), tile)
         })
@@ -559,6 +661,117 @@ fn home() -> Result<(), String> {
             .ok_or_else(|| format!("widget « {id} » non installé"))?;
         widgets_store::fetch_values(w, perms.allows_local(id))
     });
+    let StateSources {
+        states,
+        engine,
+        save_engine,
+        reload_engine,
+        reload_states,
+        style,
+        reload_style,
+    } = state_sources();
+    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
+    let _file_manager = file_manager::serve();
+    phasma_home::run(phasma_home::Flags {
+        home: pages,
+        tiles,
+        launch,
+        reload,
+        save,
+        pointer_socket,
+        widgets,
+        fetch,
+        states,
+        engine,
+        save_engine,
+        reload_engine,
+        reload_states,
+        style,
+        reload_style,
+        sync_cosmic: std::sync::Arc::new(phasma_theme::sync),
+        launcher_socket: phasma_core::launcher::socket_path(
+            std::env::var("XDG_RUNTIME_DIR").ok().as_deref(),
+        ),
+        open: Arc::new(open_uri),
+        recent: Arc::new(recent_files),
+    })
+}
+
+/// Ouvre un fichier avec l'app par défaut (`xdg-open`), sans attendre.
+fn open_uri(uri: &str) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(uri)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("xdg-open : {e}"))
+}
+
+/// Fichiers récents de l'utilisateur (`$XDG_DATA_HOME/recently-used.xbel`).
+fn recent_files() -> Vec<phasma_core::launcher::RecentFile> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let Some(data) = var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|h| Path::new(&h).join(".local/share")))
+    else {
+        return Vec::new();
+    };
+    std::fs::read_to_string(data.join("recently-used.xbel"))
+        .map(|x| phasma_core::launcher::recent_files(&x, 8))
+        .unwrap_or_default()
+}
+
+/// Touche Super (LNX-74) : demande à l'accueil de montrer ou cacher son lanceur. Accueil absent
+/// (bureau de COSMIC, session sans PHASMA) : le lanceur de COSMIC.
+fn launcher() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let sent = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .is_some_and(|path| {
+            std::os::unix::net::UnixDatagram::unbound()
+                .and_then(|s| s.send_to(phasma_core::launcher::TOGGLE, path))
+                .is_ok()
+        });
+    if sent {
+        return Ok(());
+    }
+    let e = std::process::Command::new("cosmic-launcher").exec();
+    Err(format!("accueil PHASMA absent, et cosmic-launcher : {e}"))
+}
+
+/// Super + W : demande à l'accueil de montrer ou cacher le tableau de bord (WD4).
+fn dashboard() -> Result<(), String> {
+    let path = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .ok_or("XDG_RUNTIME_DIR absent")?;
+    std::os::unix::net::UnixDatagram::unbound()
+        .and_then(|s| s.send_to(phasma_core::launcher::DASHBOARD, &path))
+        .map(|_| ())
+        .map_err(|e| format!("accueil PHASMA absent ({}) : {e}", path.display()))
+}
+
+/// Montre la veille de l'accueil (VR2) tout de suite.
+fn sleep() -> Result<(), String> {
+    let path = phasma_core::launcher::socket_path(std::env::var("XDG_RUNTIME_DIR").ok().as_deref())
+        .ok_or("XDG_RUNTIME_DIR absent")?;
+    std::os::unix::net::UnixDatagram::unbound()
+        .and_then(|s| s.send_to(phasma_core::sleep::SHOW, &path))
+        .map(|_| ())
+        .map_err(|e| format!("accueil PHASMA absent ({}) : {e}", path.display()))
+}
+
+/// Screen States et style, avec leurs relectures, partagés par l'accueil et la pastille.
+struct StateSources {
+    states: Vec<phasma_core::states::ScreenStateDef>,
+    engine: phasma_core::states::EngineState,
+    save_engine: phasma_home::SaveEngineFn,
+    reload_engine: phasma_home::ReloadEngineFn,
+    reload_states: phasma_home::ReloadStatesFn,
+    style: phasma_core::style::StyleSettings,
+    reload_style: phasma_home::ReloadStyleFn,
+}
+
+fn state_sources() -> StateSources {
+    use std::sync::{Arc, Mutex};
+    let modified = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
     // Screen States : définitions relues quand le dossier change, état du moteur relu quand
     // `phasma-shell state …` l'a changé (date du fichier).
     let states_dir = states_store::states_dir();
@@ -608,22 +821,69 @@ fn home() -> Result<(), String> {
         *last = now;
         Some(states_store::load_engine(f).0)
     });
-    // Dans l'image, l'accueil remplace cosmic-files-applet : il reprend son service D-Bus.
-    let _file_manager = file_manager::serve();
-    phasma_home::run(phasma_home::Flags {
-        home: pages,
-        tiles,
-        launch,
-        reload,
-        save,
-        pointer_socket,
-        widgets,
-        fetch,
+    // Style (LNX-70) : relu quand le fichier de l'utilisateur change.
+    let style = load_style();
+    let style_path = style_file::user_file();
+    let style_last = Mutex::new(style_path.as_deref().and_then(modified));
+    let reload_style: phasma_home::ReloadStyleFn = Arc::new(move || {
+        let f = style_path.as_deref()?;
+        let now = modified(f);
+        let mut last = style_last.lock().ok()?;
+        if now == *last {
+            return None;
+        }
+        *last = now;
+        // Fichier cassé pendant que l'accueil tourne : signalé, le dernier style valide reste.
+        let others: Vec<PathBuf> = style_file::files().into_iter().skip(1).collect();
+        match style_file::load_for_edit(f, &others) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                eprintln!("attention : {e}");
+                None
+            }
+        }
+    });
+    StateSources {
         states,
         engine,
         save_engine,
         reload_engine,
         reload_states,
+        style,
+        reload_style,
+    }
+}
+
+/// Pastille d'état dans la barre de COSMIC (SS1) : lancée par `cosmic-panel`.
+fn applet() -> Result<(), String> {
+    let s = state_sources();
+    phasma_home::applet::run(phasma_home::applet::AppletFlags {
+        states: s.states,
+        engine: s.engine,
+        save_engine: s.save_engine,
+        reload_engine: s.reload_engine,
+        reload_states: s.reload_states,
+        style: s.style,
+        reload_style: s.reload_style,
+    })
+}
+
+/// Éditeur des Screen States (SS4) : une fenêtre.
+fn states_editor(open: Option<&str>) -> Result<(), String> {
+    use std::sync::Arc;
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let (d1, d2, d3, d4) = (dir.clone(), dir.clone(), dir.clone(), dir.clone());
+    let look = load_style().look();
+    phasma_home::editor::run(phasma_home::editor::EditorFlags {
+        load: Arc::new(move || states_store::load_all(&d1).0.into_values().collect()),
+        read: Arc::new(move |id| states_store::read_state(&d2, id)),
+        write: Arc::new(move |id, text| states_store::write_state(&d3, id, text)),
+        remove: Arc::new(move |id| states_store::remove_state(&d4, id)),
+        accent: look.accent,
+        open: open.map(str::to_owned),
+        frame: look.frame,
+        dir,
     })
 }
 
@@ -808,6 +1068,137 @@ fn state_command(args: &[&str]) -> Result<(), String> {
     }
 }
 
+fn state_style(id: &str, style: &str) -> Result<(), String> {
+    let style = match style {
+        "aucun" | "none" => None,
+        s => Some(phasma_core::style::LauncherStyle::parse(s).ok_or_else(|| {
+            format!("style « {s} » : D1 à D5, MATRIX, STRATA, SPECTRE, INSTRUMENT, INDEX ou aucun")
+        })?),
+    };
+    let all = installed_states()?;
+    if !all.contains_key(id) {
+        return Err(format!(
+            "Screen State « {id} » inconnu (voir phasma-shell states)"
+        ));
+    }
+    let dir = states_store::states_dir()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    style_file::set_state_style(&dir.join(format!("{id}.json")), style)?;
+    match style {
+        Some(s) => println!("OK {id} : style {} imposé pendant l'état", s.label()),
+        None => println!("OK {id} : style de l'utilisateur pendant l'état"),
+    }
+    Ok(())
+}
+
+fn load_style() -> phasma_core::style::StyleSettings {
+    let (s, _, warnings) = style_file::load(&style_file::files());
+    for w in warnings {
+        eprintln!("attention : {w}");
+    }
+    s
+}
+
+fn show_style() -> Result<(), String> {
+    let (settings, source, warnings) = style_file::load(&style_file::files());
+    for w in warnings {
+        eprintln!("attention : {w}");
+    }
+    match &source {
+        Some(f) => println!("Réglages : {}", f.display()),
+        None => println!("Réglages : aucun fichier, style par défaut"),
+    }
+    let states: Vec<_> = installed_states()?.into_values().collect();
+    let (engine, _) = states_store::load_engine(&engine_file()?);
+    let shown = phasma_core::style::shown_state(&engine, &states);
+    let look = settings.look_for(shown);
+    print_look(&look);
+    if let Some(d) = shown {
+        println!(
+            "Pendant l'état « {} » : {}",
+            d.name,
+            d.launcher_style()
+                .map_or("style de l'utilisateur", |s| s.label())
+        );
+    }
+    Ok(())
+}
+
+fn print_look(l: &phasma_core::style::Look) {
+    let t = &l.tokens;
+    let code = t.style.code().map(|c| format!("{c} ")).unwrap_or_default();
+    println!("Style : {code}{} ({})", t.style.label(), t.style.name());
+    println!(
+        "  accent {} · arrondi {} · police {:?}",
+        l.accent, l.radius, l.typeface
+    );
+    println!("  barre {} {}", l.bar.code(), l.bar.label());
+    println!("  fenêtres {} {}", l.frame.code(), l.frame.label());
+    println!("  curseur {} {}", l.cursor.code(), l.cursor.label());
+    println!("  lanceur {} {}", l.launcher.code(), l.launcher.label());
+    println!(
+        "  widgets {} {} · cartes {} {}{}",
+        l.widgets.code(),
+        l.widgets.label(),
+        l.widget_look.code(),
+        l.widget_look.label(),
+        if l.dashboard {
+            " · tableau de bord WD4"
+        } else {
+            ""
+        }
+    );
+    println!("  animations {} {}", l.motion.code(), l.motion.label());
+    println!("  navigation {} {}", l.parallax.code(), l.parallax.label());
+    match l.sleep_after {
+        Some(m) => println!("  veille VR2 après {m} min sans activité"),
+        None => println!("  veille VR2 coupée"),
+    }
+    let sig: Vec<&str> = l.signals.iter().map(|s| s.code()).collect();
+    println!(
+        "  signaux des états : {}",
+        if sig.is_empty() {
+            "aucun".into()
+        } else {
+            sig.join(", ")
+        }
+    );
+    if let (Some(name), Some(c)) = (&l.state_name, l.state_color) {
+        println!("  état actif : {name} (couleur {c})");
+    }
+}
+
+/// Style retenu maintenant : choix de l'utilisateur et état actif.
+fn current_look(settings: &phasma_core::style::StyleSettings) -> phasma_core::style::Look {
+    let states: Vec<_> = installed_states()
+        .map(|s| s.into_values().collect())
+        .unwrap_or_default();
+    let (engine, _) = engine_file()
+        .map(|f| states_store::load_engine(&f))
+        .unwrap_or_default();
+    settings.look_for(phasma_core::style::shown_state(&engine, &states))
+}
+
+fn style_apply() -> Result<(), String> {
+    let s = load_style();
+    println!("{}", phasma_theme::sync(&current_look(&s), s.cosmic)?);
+    Ok(())
+}
+
+fn style_change(key: &str, value: Option<&str>) -> Result<(), String> {
+    let file = style_file::user_file()
+        .ok_or("dossier de réglages introuvable (ni XDG_CONFIG_HOME ni HOME)")?;
+    let others: Vec<PathBuf> = style_file::files().into_iter().skip(1).collect();
+    let mut s = style_file::load_for_edit(&file, &others)?;
+    style_file::set(&mut s, key, value)?;
+    style_file::save(&file, &s)?;
+    println!("OK {}", file.display());
+    let look = current_look(&s);
+    print_look(&look);
+    println!("{}", phasma_theme::sync(&look, s.cosmic)?);
+    Ok(())
+}
+
 /// Numéro de page donné par l'utilisateur (1 = première) → index.
 fn page_index(n: &str) -> Result<usize, String> {
     match n.parse::<usize>() {
@@ -872,6 +1263,18 @@ fn pages(args: &[&str]) -> Result<(), String> {
             home.remove_widget(page_index(page)?, w).map_err(e)?;
             true
         }
+        ["place", page, w, x, y] => {
+            let num = |v: &str| {
+                v.replace(',', ".")
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|f| (0.0..=1.0).contains(f))
+                    .ok_or_else(|| format!("« {v} » : une fraction de 0 à 1 attendue"))
+            };
+            home.set_spot(page_index(page)?, w, num(x)?, num(y)?)
+                .map_err(e)?;
+            true
+        }
         ["home", page] => {
             let i = page_index(page)?;
             if i >= home.pages.len() {
@@ -910,7 +1313,8 @@ fn pages(args: &[&str]) -> Result<(), String> {
             println!("  {name} [{id}]");
         }
         for w in &page.widgets {
-            println!("  widget : {w}");
+            let [x, y] = page.spot(w);
+            println!("  widget : {w} (libre en {x:.2} {y:.2})");
         }
         let missing = page.apps.len() - home.visible_apps(i, &installed).len();
         if missing > 0 {

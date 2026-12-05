@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=PHASMA : état actif
+Name[en]=PHASMA: active state
+Comment=Screen State actif et liste des états (activer, pause, reprendre)
+Exec=phasma-shell applet
+Icon=view-paged-symbolic
+Terminal=false
+NoDisplay=true
+Categories=COSMIC;
+Keywords=COSMIC;Applet;PHASMA;Screen State;
+X-CosmicApplet=true
+X-OverflowPriority=10

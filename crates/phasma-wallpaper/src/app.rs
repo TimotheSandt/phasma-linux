@@ -357,7 +357,9 @@ impl Wallpaper {
     /// Position du pointeur reçue de l'accueil, pour l'écran qu'il nomme.
     fn remote_pointer(&mut self, msg: &PointerMessage) {
         let name = match msg {
-            PointerMessage::At { output, .. } | PointerMessage::Left { output } => output,
+            PointerMessage::At { output, .. }
+            | PointerMessage::Left { output }
+            | PointerMessage::View { output, .. } => output,
         };
         let Some(i) = self.screens.iter().position(|s| {
             self.outputs
@@ -382,6 +384,7 @@ impl Wallpaper {
                 self.screens[i].motion.pointer_at(sx, sy, size);
             }
             PointerMessage::Left { .. } => self.screens[i].motion.pointer_left(),
+            PointerMessage::View { x, y, .. } => self.screens[i].motion.view_to(x, y),
         }
         let qh = self.qh.clone();
         self.wake(&qh, i);

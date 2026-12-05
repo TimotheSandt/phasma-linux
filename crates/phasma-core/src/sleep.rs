@@ -1,0 +1,84 @@
+//! Veille en courbes de niveau (VR2, LNX-78) : après quelques minutes sans activité, l'accueil
+//! couvre chaque écran de noir, avec les contours des couches du fond et l'heure en traits fins.
+//! Le fond (`phasma-shell wallpaper`) écrit les contours dans `$XDG_RUNTIME_DIR` ; l'accueil les
+//! relit à chaque veille. `phasma-shell sleep` montre la veille tout de suite.
+
+use std::path::PathBuf;
+
+/// Masque des contours (PNG en niveaux de gris, noir hors des traits), dans `$XDG_RUNTIME_DIR`.
+pub const CONTOUR_FILE: &str = "phasma-veille.png";
+/// Message de `phasma-shell sleep` sur la socket du lanceur : montrer la veille.
+pub const SHOW: &[u8] = b"veille";
+/// Côté le plus long du masque : des traits d'un pixel sur un écran 1080p.
+pub const CONTOUR_SIDE: u32 = 1920;
+/// Après l'ouverture, la souris et le clavier sont ignorés ce temps-là : l'arrivée du pointeur
+/// sur la nouvelle surface ne doit pas la refermer aussitôt.
+pub const GRACE_MS: u64 = 1000;
+/// Distance (px logiques) dont la souris doit bouger pour refermer la veille : un pointeur qui
+/// tremble ou qui « entre » dans la surface ne la referme pas.
+pub const WAKE_DISTANCE: f32 = 8.0;
+
+/// La souris, vue d'abord en `first`, est en `now` : assez loin pour refermer la veille ?
+pub fn moved_enough(first: (f32, f32), now: (f32, f32)) -> bool {
+    let (dx, dy) = (now.0 - first.0, now.1 - first.1);
+    dx * dx + dy * dy > WAKE_DISTANCE * WAKE_DISTANCE
+}
+
+pub fn contour_path(runtime_dir: Option<&str>) -> Option<PathBuf> {
+    runtime_dir
+        .filter(|d| d.starts_with('/'))
+        .map(|d| PathBuf::from(d).join(CONTOUR_FILE))
+}
+
+/// Taille du masque pour une image `width` × `height` : même rapport, côté le plus long à
+/// [`CONTOUR_SIDE`], même pour une petite image (les traits restent fins à l'écran).
+pub fn contour_size(width: u32, height: u32) -> (u32, u32) {
+    let long = width.max(height);
+    if long == 0 {
+        return (width, height);
+    }
+    let scale = CONTOUR_SIDE as f64 / long as f64;
+    let side = |v: u32| ((v as f64 * scale).round() as u32).max(1);
+    (side(width), side(height))
+}
+
+/// Délai avant la veille, en millisecondes, pour le compositeur (`ext-idle-notify-v1`).
+pub fn idle_timeout_ms(minutes: u16) -> u32 {
+    u32::from(minutes) * 60_000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contour_file_in_the_runtime_dir() {
+        assert_eq!(
+            contour_path(Some("/run/user/1000")),
+            Some(PathBuf::from("/run/user/1000/phasma-veille.png"))
+        );
+        assert_eq!(contour_path(Some("relatif")), None);
+        assert_eq!(contour_path(None), None);
+    }
+
+    #[test]
+    fn contour_size_keeps_the_ratio() {
+        assert_eq!(contour_size(3840, 2160), (1920, 1080));
+        assert_eq!(contour_size(2000, 4000), (960, 1920));
+        assert_eq!(contour_size(320, 200), (1920, 1200), "agrandi aussi");
+        assert_eq!(contour_size(0, 0), (0, 0));
+    }
+
+    #[test]
+    fn a_small_jiggle_does_not_wake() {
+        assert!(!moved_enough((100.0, 100.0), (103.0, 104.0)));
+        assert!(moved_enough((100.0, 100.0), (106.0, 107.0)));
+        assert!(moved_enough((100.0, 100.0), (100.0, 80.0)));
+    }
+
+    #[test]
+    fn minutes_to_milliseconds() {
+        assert_eq!(idle_timeout_ms(5), 300_000);
+        assert_eq!(idle_timeout_ms(240), 14_400_000);
+    }
+}

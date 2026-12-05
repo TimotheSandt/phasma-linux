@@ -7,6 +7,7 @@
 - `crates/phasma-wallpaper` : le fond à l'écran (layer-shell + wgpu). Test sans écran : `scripts/test-fond-sway.sh` (paquets `sway grim mesa-vulkan-drivers`).
 - `crates/phasma-net` : appels d'API des widgets (réseau local refusé sans accord, pas de redirection, aucun secret dans les messages).
 - `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3`).
+- `crates/phasma-theme` : le style appliqué à COSMIC (thème, puis barre et dock), réglages d'avant gardés et remis à l'identique.
 - `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
 
 ## À lire avant de travailler
@@ -32,6 +33,18 @@ cargo run -p phasma-shell -- pages add 2 com.system76.CosmicTerm && cargo run -p
 cargo run --release -p phasma-shell -- home   # page d'accueil (bureau Wayland), à lancer avec le fond
 cargo run -p phasma-shell -- widget-add crates/phasma-core/tests/fixtures/widget-exemple.json && cargo run -p phasma-shell -- widget-test meteo-paris && cargo run -p phasma-shell -- pages widget 1 meteo-paris   # widget (réseau)
 cargo run -p phasma-shell -- state-add etat.json && cargo run -p phasma-shell -- state activate <id> && cargo run -p phasma-shell -- states   # Screen States (format : docs/ARCHITECTURE.md)
+cargo run -p phasma-shell -- style && cargo run -p phasma-shell -- style set style D1 && cargo run -p phasma-shell -- state style <id> D4   # styles du bureau (L7, ~/.config/phasma/style.toml) ; ATTENTION : met aussi COSMIC au style, thème et barre (cosmic off pour remettre)
+cargo run -p phasma-theme --example planche_curseurs /tmp/curseurs.png   # curseurs CU1 à CU5 (LNX-73)
+cargo run -p phasma-shell -- launcher   # lanceur PHASMA de l'accueil (touche Super) ; sans accueil : cosmic-launcher
+cargo run -p phasma-shell -- applet   # pastille d'état (SS1) : lancée par cosmic-panel ; seule, s'ouvre en fenêtre
+scripts/test-styles-sway.sh target/debug /tmp/styles   # styles sur sway sans écran (après cargo build --examples --bins)
+scripts/test-lanceur-sway.sh target/debug /tmp/lanceur   # lanceur sur sway sans écran (wtype requis)
+scripts/test-widgets-sway.sh target/debug <modèle.onnx> /tmp/widgets   # widgets WD1, WD2, WD4 sur sway (wtype, jq)
+scripts/test-etats-sway.sh target/debug /tmp/etats   # Screen States SS3, PX3, SS4 sur sway (wtype, python3)
+scripts/test-parallax-sway.sh target/debug <modèle.onnx> /tmp/parallax   # glissement du fond avec les pages et les états
+scripts/test-veille-sway.sh target/debug <modèle.onnx> /tmp/veille   # veille VR2 (environ 3 min : deux attentes d'une minute)
+scripts/test-demarrage.sh target/debug <modèle.onnx> /tmp/demarrage   # thème de démarrage VR3 (couches, script, installation)
+scripts/test-animations-sway.sh target/debug /tmp/animations   # animations MB1 à MB5 ralenties, cadres FE2 et FE4 de l'éditeur
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond

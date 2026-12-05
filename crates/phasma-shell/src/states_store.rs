@@ -73,6 +73,40 @@ pub fn install(dir: &Path, source: &Path) -> Result<ScreenStateDef, String> {
     Ok(d)
 }
 
+/// Fichier de l'état `id` dans `dir`, si l'id peut servir de nom de fichier.
+fn state_file(dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if safe_id(id) {
+        Ok(dir.join(format!("{id}.json")))
+    } else {
+        Err(format!(
+            "id « {id} » : seulement lettres, chiffres, - _ et ."
+        ))
+    }
+}
+
+/// Texte du fichier de l'état `id` (éditeur SS4), s'il existe.
+pub fn read_state(dir: &Path, id: &str) -> Option<String> {
+    std::fs::read_to_string(state_file(dir, id).ok()?).ok()
+}
+
+/// Écrit l'état `id` (texte déjà validé par l'éditeur), de façon atomique.
+pub fn write_state(dir: &Path, id: &str, text: &str) -> Result<(), String> {
+    let def = ScreenStateDef::from_json(text)?;
+    if def.id != id {
+        return Err(format!(
+            "l'état « {} » ne peut pas s'écrire sous l'id « {id} »",
+            def.id
+        ));
+    }
+    write_atomic(&state_file(dir, id)?, text)
+}
+
+/// Supprime l'état `id`.
+pub fn remove_state(dir: &Path, id: &str) -> Result<(), String> {
+    let f = state_file(dir, id)?;
+    std::fs::remove_file(&f).map_err(|e| format!("{} : {e}", f.display()))
+}
+
 /// État du moteur ; absent ou illisible : aucun état actif (signalé).
 pub fn load_engine(file: &Path) -> (EngineState, Option<String>) {
     match std::fs::read_to_string(file) {
@@ -126,6 +160,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn editor_reads_writes_and_removes_states() {
+        let dir = temp("editeur");
+        let text = r#"{"id":"sport","name":"Sport"}"#;
+        write_state(&dir, "sport", text).unwrap();
+        assert_eq!(read_state(&dir, "sport").as_deref(), Some(text));
+        assert!(load_all(&dir).0.contains_key("sport"));
+        // Un id qui sortirait du dossier, ou un texte invalide, est refusé.
+        assert!(write_state(&dir, "../x", text).is_err());
+        assert!(write_state(&dir, "vide", r#"{"id":"vide","name":""}"#).is_err());
+        assert_eq!(read_state(&dir, "../x"), None);
+        // Le fichier porte le nom de l'id : un JSON d'un autre id est refusé.
+        assert!(write_state(&dir, "autre", text).is_err());
+        assert_eq!(read_state(&dir, "autre"), None);
+        remove_state(&dir, "sport").unwrap();
+        assert_eq!(read_state(&dir, "sport"), None);
+        assert!(remove_state(&dir, "sport").is_err());
     }
 
     #[test]

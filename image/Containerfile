@@ -5,8 +5,8 @@ ARG FEDORA_VERSION=44
 # --- Compilation des binaires PHASMA, avec la même Fedora que l'image finale ---
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
 # wayland-devel : le fond d'écran (phasma-wallpaper) se lie à libwayland-client ;
-# libxkbcommon-devel : la page d'accueil (libcosmic).
-RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc wayland-devel libxkbcommon-devel pkgconf-pkg-config && dnf clean all
+# libxkbcommon-devel : la page d'accueil (libcosmic) ; librsvg2-tools : logo du démarrage (VR3).
+RUN dnf -y install --setopt=install_weak_deps=False cargo rust gcc wayland-devel libxkbcommon-devel pkgconf-pkg-config librsvg2-tools && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
@@ -14,6 +14,12 @@ RUN cargo build --release --locked -p phasma-shell -p phasma-update
 # Modèle MiDaS téléchargé par notre propre code (empreinte SHA-256 vérifiée) : le fond marche
 # dès la première session, sans réseau.
 RUN XDG_CACHE_HOME=/models target/release/phasma-shell model
+# Polices des styles (LNX-70, TY1 à TY5, SIL OFL 1.1) : empreintes vérifiées.
+COPY image/fonts.sha256 image/fetch-fonts.sh /src/image/
+RUN bash image/fetch-fonts.sh image/fonts.sha256 /fonts
+# Logo M4 du démarrage Plymouth (VR3), rendu depuis le SVG de référence.
+COPY image/plymouth/phasma-m4.svg /src/image/plymouth/
+RUN mkdir -p /plymouth && rsvg-convert -w 520 image/plymouth/phasma-m4.svg -o /plymouth/logo.png
 
 # --- Image système ---
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:${FEDORA_VERSION}
@@ -21,7 +27,13 @@ ARG FEDORA_VERSION
 
 COPY --from=build /src/target/release/phasma-shell /src/target/release/phasma-update /usr/bin/
 COPY --from=build /models/phasma/models/model-small.onnx /usr/share/phasma/models/
+COPY --from=build /fonts/ /usr/share/fonts/phasma/
 COPY image/system_files/ /
+COPY --from=build /plymouth/logo.png /usr/share/plymouth/themes/phasma/
+
+# Démarrage PHASMA (VR3) : thème Plymouth en script (et le texte, pour la question du mot de
+# passe d'un disque chiffré).
+RUN dnf -y install --setopt=install_weak_deps=False plymouth-plugin-script plymouth-plugin-label && dnf clean all
 
 RUN set -eux; \
     # Identité : on garde ID=fedora pour que les outils Fedora continuent de fonctionner.
@@ -38,6 +50,16 @@ RUN set -eux; \
     systemctl --global enable phasma-update-notify.path phasma-update-notify.service; \
     # Fond parallax : une image de fond doit être trouvée sans réglage de l'utilisateur.
     phasma-shell wallpaper-config; \
+    # Démarrage (VR3) : les trois couches du fond par défaut, puis le thème dans l'initramfs.
+    XDG_CACHE_HOME=/tmp/phasma-cache phasma-shell boot-theme /usr/share/plymouth/themes/phasma; \
+    rm -rf /tmp/phasma-cache; \
+    test -s /usr/share/plymouth/themes/phasma/couche-2.png; \
+    plymouth-set-default-theme phasma; \
+    kver=$(cd /usr/lib/modules && echo *); \
+    dracut --no-hostonly --kver "$kver" --reproducible --add ostree -f "/usr/lib/modules/$kver/initramfs.img"; \
+    chmod 0600 "/usr/lib/modules/$kver/initramfs.img"; \
+    fc-cache -f /usr/share/fonts/phasma; \
+    fc-list | grep -q "Instrument Serif"; \
     # Bureau : la page d'accueil PHASMA prend la place des icônes de cosmic-files (Q-04).
     # cosmic-session lance « cosmic-files-applet » ; ce nom pointe vers notre script, qui peut
     # encore lancer l'original (gardé dans /usr/libexec/phasma).

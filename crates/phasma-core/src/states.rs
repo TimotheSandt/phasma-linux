@@ -103,6 +103,43 @@ impl Schedule {
     }
 }
 
+impl Schedule {
+    /// Plages ouvertes le jour `day`, en minutes `[début, fin)` dans la journée (0 à 1440),
+    /// triées et fusionnées : la frise de l'éditeur. Un créneau qui passe minuit compte le soir
+    /// de son jour et le matin du lendemain.
+    pub fn day_segments(&self, day: Weekday) -> Vec<(u16, u16)> {
+        let yesterday = day.previous();
+        let mut parts: Vec<(u16, u16)> = Vec::new();
+        for s in &self.slots {
+            if s.start == s.end {
+                if s.days.contains(&day) {
+                    parts.push((0, MINUTES_PER_DAY));
+                }
+            } else if s.start < s.end {
+                if s.days.contains(&day) {
+                    parts.push((s.start, s.end));
+                }
+            } else {
+                if s.days.contains(&day) {
+                    parts.push((s.start, MINUTES_PER_DAY));
+                }
+                if s.days.contains(&yesterday) && s.end > 0 {
+                    parts.push((0, s.end));
+                }
+            }
+        }
+        parts.sort_unstable();
+        let mut out: Vec<(u16, u16)> = Vec::new();
+        for (a, b) in parts {
+            match out.last_mut() {
+                Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
+    }
+}
+
 /// Condition sur un champ d'un widget JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiCondition {
@@ -125,7 +162,8 @@ pub enum StateTrigger {
     Invalid(String),
 }
 
-const OPERATORS: [&str; 4] = ["eq", "gt", "lt", "contains"];
+/// Opérateurs des conditions (ceux d'Android).
+pub const OPERATORS: [&str; 4] = ["eq", "gt", "lt", "contains"];
 
 impl StateTrigger {
     pub fn is_automatic(&self) -> bool {
@@ -232,6 +270,16 @@ fn condition(obj: &Map<String, Value>) -> Result<ApiCondition, String> {
         operator,
         value: get("value").ok_or("missing value")?,
     })
+}
+
+/// Heure `HH:mm` en minutes depuis minuit (même règle que les créneaux d'Android).
+pub fn parse_time(text: &str) -> Result<u16, String> {
+    minutes(Some(text.to_owned()))
+}
+
+/// Minutes depuis minuit en `HH:mm` (forme des créneaux).
+pub fn format_time(minute: u16) -> String {
+    format!("{:02}:{:02}", minute / 60 % 24, minute % 60)
 }
 
 fn minutes(text: Option<String>) -> Result<u16, String> {
@@ -876,6 +924,14 @@ pub struct ScreenStateDef {
     pub apps: Vec<String>,
     #[serde(default)]
     pub widgets: Vec<String>,
+    /// Style imposé pendant l'état (nom d'Android, `LauncherStyle`), LNX-70. Gardé tel quel :
+    /// un nom inconnu (style retiré plus tard) donne le style de l'utilisateur, comme sur Android.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_style: Option<String>,
+    /// Couleur de l'état en ARGB (`accentColor` d'Android) : bords teintés, pastille, teinte des
+    /// fenêtres. Absente : l'accent du style retenu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_color: Option<u32>,
 }
 
 impl ScreenStateDef {
@@ -894,6 +950,19 @@ impl ScreenStateDef {
 
     pub fn trigger(&self) -> StateTrigger {
         StateTrigger::from_value(&self.trigger)
+    }
+
+    /// Style imposé, s'il est connu.
+    pub fn launcher_style(&self) -> Option<crate::style::LauncherStyle> {
+        self.launcher_style
+            .as_deref()
+            .and_then(crate::style::LauncherStyle::from_stored)
+    }
+
+    /// Couleur de l'état, opaque.
+    pub fn accent(&self) -> Option<crate::style::Rgba> {
+        self.accent_color
+            .map(|argb| crate::style::Rgba::from_argb(argb).with_alpha(255))
     }
 
     pub fn rule(&self) -> StateRule {
@@ -939,6 +1008,44 @@ pub fn describe(trigger: &StateTrigger) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn day_segments_for_the_timeline() {
+        let slot = |days: &[Weekday], start: u16, end: u16| TimeSlot {
+            days: days.iter().copied().collect(),
+            start,
+            end,
+        };
+        let s = Schedule {
+            slots: vec![
+                slot(&[Weekday::Monday], 8 * 60, 12 * 60),
+                // Chevauche le premier : fusionné.
+                slot(&[Weekday::Monday], 11 * 60, 13 * 60),
+                // Passe minuit : lundi soir et mardi matin.
+                slot(&[Weekday::Monday], 22 * 60, 2 * 60),
+                // Toute la journée.
+                slot(&[Weekday::Sunday], 0, 0),
+            ],
+        };
+        assert_eq!(
+            s.day_segments(Weekday::Monday),
+            vec![(480, 780), (1320, 1440)]
+        );
+        assert_eq!(s.day_segments(Weekday::Tuesday), vec![(0, 120)]);
+        assert_eq!(s.day_segments(Weekday::Sunday), vec![(0, 1440)]);
+        assert!(s.day_segments(Weekday::Friday).is_empty());
+        // La frise dit la même chose que l'évaluateur, minute par minute.
+        for d in Weekday::ALL {
+            let segs = s.day_segments(d);
+            for m in 0..MINUTES_PER_DAY {
+                let inside = segs.iter().any(|&(a, b)| m >= a && m < b);
+                assert_eq!(inside, s.is_open(d, m), "{d:?} {m}");
+            }
+        }
+        assert_eq!(parse_time("07:05"), Ok(425));
+        assert!(parse_time("7:05").is_err());
+        assert_eq!(format_time(425), "07:05");
+    }
     use Weekday::*;
 
     fn slot(days: &[Weekday], start: u16, end: u16) -> TimeSlot {

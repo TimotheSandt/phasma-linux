@@ -1,0 +1,27 @@
+[package]
+name = "phasma-theme"
+description = "Le style PHASMA appliqué à COSMIC : thème, barre et dock, avec de quoi tout remettre."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+phasma-core.workspace = true
+serde.workspace = true
+# Même révision que libcosmic (Cargo.lock) : mêmes formats de réglages que COSMIC.
+cosmic-theme = { git = "https://github.com/pop-os/libcosmic.git" }
+cosmic-config = { git = "https://github.com/pop-os/libcosmic.git" }
+# Raccourcis de COSMIC (touche Super, LNX-74), même révision que libcosmic (Cargo.lock).
+cosmic-settings-config = { git = "https://github.com/pop-os/cosmic-settings-daemon" }
+# Curseurs (LNX-73) : tracés SVG rendus en images (déjà dans l'arbre par libcosmic).
+resvg = { version = "0.45", default-features = false }
+
+[dev-dependencies]
+# Lecteur XCursor des compositeurs (smithay, wayland-cursor) : relit nos fichiers.
+xcursor = "0.3"
+image.workspace = true
+
+[lints]
+workspace = true

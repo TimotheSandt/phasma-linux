@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=PHASMA
+Description=Le logo sur noir, puis le fond se pose couche par couche (VR3).
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/phasma
+ScriptFile=/usr/share/plymouth/themes/phasma/phasma.script

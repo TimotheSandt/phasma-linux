@@ -16,24 +16,30 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
 use cosmic::iced::platform_specific::shell::wayland::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface,
 };
-use cosmic::iced::{
-    Alignment, Background, Border, Color, Length, Limits, Point, Size, Subscription, mouse, window,
-};
+use cosmic::iced::{Alignment, Border, Length, Limits, Point, Size, Subscription, mouse, window};
 use cosmic::prelude::*;
 use cosmic::widget::{self, button, container, icon, text};
 use phasma_core::pages::Home;
 use phasma_core::pointer::PointerMessage;
 
 use crate::model::{self, WheelPager};
+
+mod edges;
+mod launcher;
+mod motion;
+mod sleep;
+mod widgets;
 use phasma_core::states::{
     self, DeactivationReason, DisplayMode, EngineCommand, EngineState, ScreenStateDef, Transition,
     TriggerDebouncer,
 };
 
+use crate::look;
 use crate::{
-    FetchFn, Flags, LaunchFn, ReloadEngineFn, ReloadFn, ReloadStatesFn, SaveEngineFn, SaveFn, Tile,
-    WidgetCard, WidgetReading,
+    FetchFn, Flags, LaunchFn, OpenFn, RecentFn, ReloadEngineFn, ReloadFn, ReloadStatesFn,
+    ReloadStyleFn, SaveEngineFn, SaveFn, Tile, WidgetCard, WidgetReading,
 };
+use phasma_core::style::{Look, Parallax, StateSignal, StyleSettings, WidgetPlacement};
 
 const TILE: f32 = 112.0;
 const SPACING: f32 = 20.0;
@@ -42,6 +48,9 @@ const ICON: u16 = 64;
 const WIDGET_WIDTH: f32 = 300.0;
 /// Marge du haut : le panneau de COSMIC.
 const TOP: f32 = 72.0;
+/// Taille de l'annonce de bascule (SS2).
+const ANNOUNCE_WIDTH: u32 = 520;
+const ANNOUNCE_HEIGHT: u32 = 96;
 
 pub fn run(flags: Flags) -> Result<(), String> {
     let settings = cosmic::app::Settings::default()
@@ -72,6 +81,8 @@ struct Surface {
     size: Size,
     pager: WheelPager,
     mode: Mode,
+    /// Place de la page envoyée au fond (LNX-77), pour ne l'envoyer qu'au changement.
+    view_sent: Option<(f64, f64)>,
 }
 
 /// Une page à gauche de l'accueil : l'état actif en mode « à gauche », ou un état en pause.
@@ -98,6 +109,15 @@ struct HomeApp {
     save_engine: SaveEngineFn,
     reload_engine: ReloadEngineFn,
     reload_states: ReloadStatesFn,
+    style: StyleSettings,
+    reload_style: ReloadStyleFn,
+    /// Style retenu : celui de l'utilisateur, ou celui qu'impose l'état actif.
+    look: Look,
+    /// Dernier style envoyé à COSMIC (et s'il fallait l'appliquer), pour n'écrire qu'aux
+    /// changements.
+    synced: Option<(Look, bool)>,
+    /// Fil unique des écritures dans COSMIC (dans l'ordre, la dernière demande gagne).
+    cosmic_writer: crate::writer::LatestWriter<(Look, bool)>,
     debouncer: TriggerDebouncer,
     /// Dernière évaluation des déclencheurs (s depuis le démarrage).
     last_eval: Option<f64>,
@@ -111,8 +131,48 @@ struct HomeApp {
     save: SaveFn,
     socket: Option<(UnixDatagram, PathBuf)>,
     surfaces: HashMap<SurfaceId, Surface>,
+    /// Annonce de bascule à l'écran (SS2).
+    announce: Option<Announce>,
+    /// Lanceur ouvert (LNX-74), socket de la touche Super, ouverture de fichiers, récents.
+    launcher: Option<launcher::Launcher>,
+    launcher_socket: Option<PathBuf>,
+    open: OpenFn,
+    recent: RecentFn,
+    /// Surfaces de widgets (WD1 libres, WD2 colonne) : leur sorte et la surface d'accueil de
+    /// leur écran (LNX-75).
+    extras: HashMap<SurfaceId, (widgets::Extra, SurfaceId)>,
+    /// Bords teintés (SS3) : surface de bord → surface d'accueil de son écran.
+    edges: HashMap<SurfaceId, SurfaceId>,
+    /// Widget libre en cours de déplacement.
+    drag: Option<widgets::Drag>,
+    /// Dernière position du pointeur, et sur quelle surface.
+    cursor: Option<(SurfaceId, Point)>,
+    /// Tableau de bord ouvert (WD4).
+    dashboard: Option<SurfaceId>,
+    /// Veille montrée (VR2), et ses contours déjà prêts.
+    sleep: Option<sleep::SleepScreen>,
+    contour_cache: Option<sleep::ContourCache>,
+    contour_loading: bool,
+    /// Taille des surfaces hors accueil (tableau de bord).
+    sizes: HashMap<SurfaceId, Size>,
+    /// Surfaces qui s'ouvrent ou se ferment (MB1 à MB5, LNX-79), et leur style fondu.
+    appear: HashMap<SurfaceId, motion::Appear>,
+    faded: HashMap<SurfaceId, Look>,
+    /// `PHASMA_MOTION_SCALE` : animations ralenties.
+    motion_scale: f32,
+    /// Surface dont la vue est en train d'être construite (pour `vlook`).
+    viewing: std::cell::Cell<Option<SurfaceId>>,
     start: Instant,
     error: Option<String>,
+}
+
+/// Annonce d'un état qui vient de démarrer (SS2) : une surface au-dessus de tout, en haut de
+/// l'écran actif, quelques secondes.
+struct Announce {
+    surface: SurfaceId,
+    state: String,
+    /// Instant (s depuis le démarrage) où elle est apparue.
+    since: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -120,7 +180,8 @@ enum Message {
     Output(Box<(OutputEvent, WlOutput)>),
     Launch(String),
     GoTo(SurfaceId, usize),
-    Wheel(SurfaceId, f32),
+    /// Molette en lignes, à l'horizontale et à la verticale (positif = vers la droite, le bas).
+    Wheel(SurfaceId, f32, f32),
     Cursor(SurfaceId, Point),
     CursorLeft(SurfaceId),
     Resized(SurfaceId, Size),
@@ -137,6 +198,33 @@ enum Message {
     MoveApp(SurfaceId, String, bool),
     AddPage(SurfaceId),
     RemovePage(SurfaceId),
+    CloseAnnounce,
+    /// Touche Super : montre ou cache le lanceur.
+    ToggleLauncher,
+    LauncherQuery(String),
+    LauncherSubmit,
+    LauncherPick(launcher::Pick),
+    LauncherCategory(Option<phasma_core::launcher::Category>),
+    LauncherKey(SurfaceId, launcher::Key),
+    /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
+    Ignore,
+    /// Super + W : montre ou cache le tableau de bord (WD4).
+    ToggleDashboard,
+    /// Début et fin du déplacement d'un widget libre (WD1).
+    DragStart(SurfaceId, String),
+    DragEnd,
+    /// Le compositeur signale l'inactivité (`true`) ou le retour de l'utilisateur (VR2).
+    Idle(bool),
+    /// `phasma-shell sleep` : montrer la veille tout de suite.
+    ShowSleep,
+    /// Clic ou touche sur la veille.
+    WakeUp,
+    /// La souris bouge sur la veille.
+    SleepPointer(Point),
+    /// Contours de la veille prêts (ou illisibles).
+    ContoursLoaded(Box<Option<sleep::ContourCache>>),
+    /// Une image d'animation (LNX-79).
+    MotionFrame,
 }
 
 impl HomeApp {
@@ -144,6 +232,55 @@ impl HomeApp {
         if let Some((sock, path)) = &self.socket {
             // Fond absent ou occupé : on perd le message, sans gêner l'accueil.
             let _ = sock.send_to(msg.encode().as_bytes(), path);
+        }
+    }
+
+    /// Dit au fond quelle page chaque écran montre (LNX-77), quand elle change : il fait glisser
+    /// ses couches. Avec MB5 (ou « réduire les animations »), le fond reste centré.
+    fn sync_view(&mut self) {
+        let left_count = self.left_pages().len();
+        let pages = if self.replacing_state().is_some() {
+            1
+        } else {
+            self.home.pages.len()
+        };
+        let spaces = self.look.parallax == Parallax::Spaces;
+        let still = self.look.motion == phasma_core::style::Motion::Sober;
+        let mut out = Vec::new();
+        for s in self.surfaces.values_mut() {
+            let view = if still {
+                (0.0, 0.0)
+            } else {
+                model::view_fraction(s.left, s.page, left_count, pages, spaces)
+            };
+            if s.view_sent != Some(view) {
+                s.view_sent = Some(view);
+                out.push(PointerMessage::View {
+                    output: s.name.clone(),
+                    x: view.0,
+                    y: view.1,
+                });
+            }
+        }
+        for m in out {
+            self.send(&m);
+        }
+    }
+
+    /// Recalcule le style retenu (choix ou état actif changés).
+    fn refresh_look(&mut self) {
+        let shown = phasma_core::style::shown_state(&self.engine, &self.states);
+        self.look = self.style.look_for(shown);
+        // COSMIC suit le style retenu (LNX-71) : écrit hors de l'interface, seulement s'il a
+        // changé.
+        let wanted = (self.look.clone(), self.style.cosmic);
+        // Écriture précédente en échec : on redemande.
+        if self.cosmic_writer.take_failed() {
+            self.synced = None;
+        }
+        if self.synced.as_ref() != Some(&wanted) {
+            self.cosmic_writer.send(wanted.clone());
+            self.synced = Some(wanted);
         }
     }
 
@@ -234,6 +371,7 @@ impl HomeApp {
                     self.error = None;
                     self.engine = next;
                     self.clamp_left();
+                    self.refresh_look();
                 }
                 Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
             }
@@ -247,6 +385,7 @@ impl HomeApp {
                 Ok(()) => {
                     self.engine = next;
                     self.error = None;
+                    self.refresh_look();
                 }
                 Err(e) => self.error = Some(format!("Screen State non enregistré : {e}")),
             },
@@ -321,7 +460,7 @@ impl HomeApp {
                 widget::column::with_children(vec![
                     text(d.name.clone())
                         .size(32)
-                        .font(cosmic::font::bold())
+                        .font(look::display_font(self.vlook().typeface, true))
                         .into(),
                     text(subtitle).size(13).into(),
                 ])
@@ -358,17 +497,10 @@ impl HomeApp {
         if !cards.is_empty() {
             row = row.push(widget::column::with_children(cards).spacing(SPACING));
         }
+        let style = look::panel_style(self.vlook(), 0.45);
         container(widget::column::with_children(vec![header.into(), row.into()]).spacing(SPACING))
             .padding(16)
-            .class(cosmic::theme::Container::custom(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.35))),
-                text_color: Some(Color::WHITE),
-                border: Border {
-                    radius: 20.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }))
+            .class(cosmic::theme::Container::custom(move |_| style))
             .into()
     }
 
@@ -413,6 +545,10 @@ impl HomeApp {
             wanted.extend(d.widgets.iter().cloned());
             wanted.extend(d.trigger_widget());
         }
+        // Tableau de bord ouvert : tous les widgets installés.
+        if self.dashboard.is_some() {
+            wanted.extend(self.widgets.keys().cloned());
+        }
         wanted.sort();
         wanted.dedup();
         for id in &wanted {
@@ -448,9 +584,11 @@ impl HomeApp {
     fn card(&self, id: &str) -> Option<Element<'_, Message>> {
         let card = self.widgets.get(id)?;
         let st = self.widget_states.get(id);
-        let mut col = widget::column::with_capacity(6)
-            .spacing(4)
-            .push(text(card.label.clone()).size(15).font(cosmic::font::bold()));
+        let mut col = widget::column::with_capacity(6).spacing(4).push(
+            text(card.label.clone())
+                .size(15)
+                .font(look::display_font(self.vlook().typeface, true)),
+        );
         match st.and_then(|s| s.values.as_ref()) {
             Some(reading) => {
                 for (label, value) in &reading.display {
@@ -471,19 +609,12 @@ impl HomeApp {
         if let Some(e) = st.and_then(|s| s.error.as_ref()) {
             col = col.push(text(e.clone()).size(11));
         }
+        let style = look::card_style(self.vlook(), false);
         Some(
             container(col)
                 .padding(12)
                 .width(Length::Fixed(WIDGET_WIDTH))
-                .class(cosmic::theme::Container::custom(|_| container::Style {
-                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.5))),
-                    text_color: Some(Color::WHITE),
-                    border: Border {
-                        radius: 16.0.into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }))
+                .class(cosmic::theme::Container::custom(move |_| style))
                 .into(),
         )
     }
@@ -503,7 +634,8 @@ impl HomeApp {
             None => icon::from_name("application-x-executable")
                 .size(ICON)
                 .icon(),
-        };
+        }
+        .opacity(self.vlook().opacity);
         let label = container(
             text(t.name.clone())
                 .size(13)
@@ -511,15 +643,10 @@ impl HomeApp {
                 .align_x(Alignment::Center),
         )
         .padding([2, 6])
-        .class(cosmic::theme::Container::custom(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.45))),
-            text_color: Some(Color::WHITE),
-            border: Border {
-                radius: 8.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        }));
+        .class({
+            let style = look::label_style(self.vlook());
+            cosmic::theme::Container::custom(move |_| style)
+        });
         let mut parts: Vec<Element<'_, Message>> = vec![picture.into(), label.into()];
         if let Some(sid) = edit {
             let small = |mark: &'static str, msg: Message| -> Element<'_, Message> {
@@ -599,11 +726,11 @@ impl HomeApp {
             .padding([TOP, SPACING, 96.0, SPACING])
             .width(Length::Fill)
             .height(Length::Fill)
-            .class(cosmic::theme::Container::custom(|_| container::Style {
-                background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
-                text_color: Some(Color::WHITE),
-                ..Default::default()
-            }))
+            .class({
+                let mut style = look::panel_style(self.vlook(), 0.6);
+                style.border = Border::default();
+                cosmic::theme::Container::custom(move |_| style)
+            })
             .into()
     }
 }
@@ -622,6 +749,7 @@ impl HomeApp {
                         page: self.home.home,
                         size: Size::ZERO,
                         pager: WheelPager::default(),
+                        view_sent: None,
                         mode: Mode::Normal,
                         left: 0,
                     },
@@ -696,13 +824,21 @@ impl cosmic::Application for HomeApp {
             s.set_nonblocking(true).ok()?;
             Some((s, path))
         });
-        let app = Self {
+        let mut app = Self {
             core,
             states: flags.states,
             engine: flags.engine,
             save_engine: flags.save_engine,
             reload_engine: flags.reload_engine,
             reload_states: flags.reload_states,
+            look: flags.style.look(),
+            style: flags.style,
+            reload_style: flags.reload_style,
+            cosmic_writer: {
+                let sync = flags.sync_cosmic;
+                crate::writer::LatestWriter::new(move |(look, on): &(Look, bool)| sync(look, *on))
+            },
+            synced: None,
             debouncer: TriggerDebouncer::new(TriggerDebouncer::DEBOUNCE_MS),
             last_eval: None,
             widgets: flags.widgets,
@@ -715,9 +851,28 @@ impl cosmic::Application for HomeApp {
             save: flags.save,
             socket,
             surfaces: HashMap::new(),
+            announce: None,
+            launcher: None,
+            launcher_socket: flags.launcher_socket,
+            open: flags.open,
+            recent: flags.recent,
+            extras: HashMap::new(),
+            edges: HashMap::new(),
+            drag: None,
+            cursor: None,
+            dashboard: None,
+            sleep: None,
+            contour_cache: None,
+            contour_loading: false,
+            sizes: HashMap::new(),
+            appear: HashMap::new(),
+            faded: HashMap::new(),
+            motion_scale: motion::time_scale(),
+            viewing: std::cell::Cell::new(None),
             start: Instant::now(),
             error: None,
         };
+        app.refresh_look();
         (app, cosmic::app::Task::none())
     }
 
@@ -730,13 +885,11 @@ impl cosmic::Application for HomeApp {
             cosmic::iced::Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if status == event::Status::Ignored =>
             {
-                let lines = match delta {
-                    mouse::ScrollDelta::Lines { x, y } => -(if y.abs() >= x.abs() { y } else { x }),
-                    mouse::ScrollDelta::Pixels { x, y } => {
-                        -(if y.abs() >= x.abs() { y } else { x }) / 40.0
-                    }
+                let (x, y) = match delta {
+                    mouse::ScrollDelta::Lines { x, y } => (-x, -y),
+                    mouse::ScrollDelta::Pixels { x, y } => (-x / 40.0, -y / 40.0),
                 };
-                Some(Message::Wheel(id, lines))
+                Some(Message::Wheel(id, x, y))
             }
             cosmic::iced::Event::Window(window::Event::Resized(size)) => {
                 Some(Message::Resized(id, size))
@@ -750,173 +903,73 @@ impl cosmic::Application for HomeApp {
             _ => None,
         });
         let tick = cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::Tick);
-        Subscription::batch([events, tick])
+        let mut subs = vec![events, tick];
+        if let Some(path) = &self.launcher_socket {
+            subs.push(Subscription::run_with(path.clone(), launcher::requests));
+        }
+        if self.launcher.is_some() {
+            // Échap ferme toujours ; les autres touches, si le champ de recherche ne les a pas
+            // prises (Entrée y valide déjà).
+            subs.push(event::listen_with(|event, status, window| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key,
+                    ..
+                }) => launcher::key_of(&key)
+                    .filter(|k| *k == launcher::Key::Escape || status == event::Status::Ignored)
+                    .map(|k| Message::LauncherKey(window, k)),
+                _ => None,
+            }));
+        }
+        if self.drag.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::DragEnd)
+                }
+                _ => None,
+            }));
+        }
+        if let Some(minutes) = self.look.sleep_after {
+            subs.push(Subscription::run_with(minutes, sleep::idle_events));
+        }
+        if self.sleep.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    ..
+                }) => Some(Message::WakeUp),
+                _ => None,
+            }));
+        }
+        if self.animating() {
+            subs.push(cosmic::iced::time::every(motion::FRAME).map(|_| Message::MotionFrame));
+        }
+        if self.dashboard.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key,
+                    ..
+                }) if widgets::dashboard_key(&key) => Some(Message::ToggleDashboard),
+                _ => None,
+            }));
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Message) -> cosmic::app::Task<Message> {
-        match message {
-            Message::Output(out) => return self.output_event(out.0, out.1),
-
-            Message::Launch(id) => {
-                self.error = (self.launch)(&id)
-                    .err()
-                    .map(|e| format!("Lancement impossible : {e}"));
-            }
-            Message::SetMode(id, mode) => {
-                if let Some(s) = self.surfaces.get_mut(&id) {
-                    s.mode = mode;
-                }
-            }
-            Message::AddApp(id, app) => {
-                if let Some(page) = self.page_of(id) {
-                    self.change(|h| h.add_app(page, &app, None));
-                }
-            }
-            Message::RemoveApp(id, app) => {
-                if let Some(page) = self.page_of(id) {
-                    self.change(|h| h.remove_app(page, &app));
-                }
-            }
-            Message::MoveApp(id, app, forward) => {
-                if let Some(page) = self.page_of(id) {
-                    let to = self.home.neighbour(page, forward);
-                    if to != page {
-                        self.change(|h| h.move_app(page, &app, to, None));
-                    }
-                }
-            }
-            Message::AddPage(id) => {
-                if let Some(page) = self.page_of(id)
-                    && self.change(|h| h.add_page(Some(page)).map(|_| ()))
-                {
-                    let new = page + 1;
-                    for (sid, s) in &mut self.surfaces {
-                        s.page = if *sid == id {
-                            new
-                        } else {
-                            model::page_after_insert(s.page, new)
-                        };
-                    }
-                }
-            }
-            Message::RemovePage(id) => {
-                if let Some(page) = self.page_of(id)
-                    && self.change(|h| h.remove_page(page))
-                {
-                    let remaining = self.home.pages.len();
-                    for s in self.surfaces.values_mut() {
-                        s.page = model::page_after_remove(s.page, page, remaining);
-                    }
-                }
-            }
-            Message::GoTo(id, page) => {
-                if let Some(s) = self.surfaces.get_mut(&id)
-                    && page < self.home.pages.len()
-                {
-                    s.page = page;
-                    s.left = 0;
-                    self.error = None;
-                }
-            }
-            Message::Wheel(id, lines) => {
-                let now = self.start.elapsed().as_secs_f64();
-                let left_count = self.left_pages().len();
-                let replaced = self.replacing_state().is_some();
-                let pages = &self.home;
-                if let Some(s) = self.surfaces.get_mut(&id)
-                    && let Some(forward) = s.pager.scroll(lines, now)
-                {
-                    (s.left, s.page) = model::scroll_position(
-                        s.left,
-                        s.page,
-                        forward,
-                        left_count,
-                        if replaced { 1 } else { pages.pages.len() },
-                    );
-                    self.error = None;
-                }
-            }
-            Message::Cursor(id, p) => {
-                if let Some(s) = self.surfaces.get(&id)
-                    && s.size.width > 0.0
-                {
-                    self.send(&PointerMessage::At {
-                        output: s.name.clone(),
-                        x: f64::from(p.x),
-                        y: f64::from(p.y),
-                        width: f64::from(s.size.width),
-                        height: f64::from(s.size.height),
-                    });
-                }
-            }
-            Message::CursorLeft(id) => {
-                if let Some(s) = self.surfaces.get(&id) {
-                    self.send(&PointerMessage::Left {
-                        output: s.name.clone(),
-                    });
-                }
-            }
-            Message::Resized(id, size) => {
-                if let Some(s) = self.surfaces.get_mut(&id) {
-                    s.size = size;
-                }
-            }
-            Message::Tick => {
-                if let Some(home) = (self.reload)() {
-                    self.home = home;
-                    let last = self.home.pages.len().saturating_sub(1);
-                    for s in self.surfaces.values_mut() {
-                        s.page = s.page.min(last);
-                    }
-                }
-                if let Some(states) = (self.reload_states)() {
-                    self.states = states;
-                    self.clamp_left();
-                }
-                if let Some(engine) = (self.reload_engine)() {
-                    self.engine = engine;
-                    self.clamp_left();
-                }
-                let now = self.start.elapsed().as_secs_f64();
-                if self
-                    .last_eval
-                    .is_none_or(|t| (now - t) * 1000.0 >= TriggerDebouncer::TICK_MS as f64)
-                {
-                    self.evaluate();
-                }
-                return self.refresh_widgets();
-            }
-            Message::StateCmd(id, cmd) => {
-                self.user_command(&cmd);
-                if let Some(s) = self.surfaces.get_mut(&id) {
-                    s.left = 0;
-                }
-                self.clamp_left();
-            }
-            Message::GoLeft(id, k) => {
-                let max = self.left_pages().len();
-                if let Some(s) = self.surfaces.get_mut(&id) {
-                    s.left = k.min(max);
-                }
-            }
-            Message::WidgetData(id, result) => {
-                let now = self.start.elapsed().as_secs_f64();
-                let st = self.widget_states.entry(id).or_default();
-                st.loading = false;
-                st.last = Some(now);
-                match result {
-                    Ok(v) => {
-                        st.values = Some(v);
-                        st.error = None;
-                    }
-                    // Les dernières valeurs restent affichées, avec l'erreur en dessous.
-                    Err(e) => st.error = Some(e),
-                }
-                // Nouvelles données : les déclencheurs d'API sont réévalués tout de suite.
-                self.evaluate();
+        let before = self.engine.active.clone();
+        if matches!(message, Message::Tick) {
+            // Le fond a pu redémarrer : on lui redit où on en est.
+            for s in self.surfaces.values_mut() {
+                s.view_sent = None;
             }
         }
-        cosmic::app::Task::none()
+        let task = self.handle(message);
+        self.sync_view();
+        cosmic::app::Task::batch([
+            task,
+            self.announce_change(before.as_ref()),
+            self.sync_widget_surfaces(),
+            self.sync_edges(),
+        ])
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -925,6 +978,34 @@ impl cosmic::Application for HomeApp {
     }
 
     fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
+        // Les vues lisent le style par `vlook` : fondu si cette surface est animée.
+        self.viewing.set(Some(id));
+        let view = self.surface_view(id);
+        self.viewing.set(None);
+        self.shift(id, view)
+    }
+}
+
+impl HomeApp {
+    fn surface_view(&self, id: SurfaceId) -> Element<'_, Message> {
+        if let Some(a) = self.announce.as_ref().filter(|a| a.surface == id) {
+            return self.announce_view(a);
+        }
+        if let Some(l) = self.launcher.as_ref().filter(|l| l.surface == id) {
+            return self.launcher_view(l);
+        }
+        if self.dashboard == Some(id) {
+            return self.dashboard_view(id);
+        }
+        if self.is_sleep_surface(id) {
+            return self.sleep_view();
+        }
+        if let Some((kind, main)) = self.extras.get(&id) {
+            return self.extra_view(*kind, *main);
+        }
+        if self.edges.contains_key(&id) {
+            return self.edges_view();
+        }
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
         };
@@ -945,17 +1026,28 @@ impl cosmic::Application for HomeApp {
         let edit = s.mode == Mode::Edit && state_shown.is_none();
         let installed = self.installed();
         let apps = self.home.visible_apps(s.page, &installed);
-        let cards: Vec<Element<'_, Message>> = self
-            .home
-            .pages
-            .get(s.page)
-            .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
-            .unwrap_or_default();
-        let widgets_width = if cards.is_empty() {
-            0.0
+        // Cartes à côté des apps : seulement sur la grille (WD3) ; WD1 et WD2 ont leur surface.
+        let cards: Vec<Element<'_, Message>> = if self.look.widgets == WidgetPlacement::Grid {
+            self.home
+                .pages
+                .get(s.page)
+                .map(|p| p.widgets.iter().filter_map(|w| self.card(w)).collect())
+                .unwrap_or_default()
         } else {
-            WIDGET_WIDTH + SPACING
+            Vec::new()
         };
+        // La colonne WD2 couvre le bord droit de l'accueil.
+        let column = if self.look.widgets == WidgetPlacement::Column {
+            widgets::COLUMN_WIDTH
+        } else {
+            0.0
+        };
+        let widgets_width = column
+            + if cards.is_empty() {
+                0.0
+            } else {
+                WIDGET_WIDTH + SPACING
+            };
         let tiles = apps
             .iter()
             .map(|a| {
@@ -1046,22 +1138,366 @@ impl cosmic::Application for HomeApp {
                 container(top)
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .padding([TOP, SPACING, SPACING, SPACING]),
+                    .padding([TOP, SPACING + column, SPACING, SPACING]),
             )
-            .push(container(bar).center_x(Length::Fill).padding([0, 0, 96, 0]));
+            .push(
+                container(bar)
+                    .center_x(Length::Fill)
+                    .padding([0.0, column, 96.0, 0.0]),
+            );
         if let Some(e) = &self.error {
             body = body.push(container(text(e.clone())).center_x(Length::Fill).padding(8));
         }
-        container(body)
+        let page: Element<'_, Message> = container(body)
             .width(Length::Fill)
             .height(Length::Fill)
-            .into()
+            .into();
+        match self.free_handles(id, s) {
+            Some(handles) => cosmic::iced::widget::stack([page, handles]).into(),
+            None => page,
+        }
+    }
+}
+
+impl HomeApp {
+    /// Après chaque message : annonce l'état qui vient de démarrer (SS2), ferme l'annonce
+    /// expirée ou devenue fausse (état fini ou annulé).
+    fn announce_change(
+        &mut self,
+        before: Option<&states::ActiveState>,
+    ) -> cosmic::app::Task<Message> {
+        let now = self.start.elapsed().as_secs_f64();
+        let mut tasks = Vec::new();
+        if let Some(a) = &self.announce {
+            let still = self
+                .engine
+                .active
+                .as_ref()
+                .is_some_and(|x| x.state_id == a.state);
+            if !still || now - a.since >= model::ANNOUNCE_SECS {
+                tasks.push(self.close_announce());
+            }
+        }
+        let wanted = self.look.signals.contains(&StateSignal::Announce);
+        if let Some(state) = model::announced(before, self.engine.active.as_ref())
+            .filter(|id| wanted && self.state(id).is_some())
+        {
+            // Une autre annonce part tout de suite, sans animation.
+            if let Some(old) = self.announce.take() {
+                self.appear.remove(&old.surface);
+                tasks.push(destroy_layer_surface(old.surface));
+            }
+            let surface = SurfaceId::unique();
+            self.appear(surface, self.look.motion, ANNOUNCE_HEIGHT as f32);
+            self.announce = Some(Announce {
+                surface,
+                state,
+                since: now,
+            });
+            tasks.push(cosmic::task::message(cosmic::Action::Surface(
+                cosmic::surface::action::app_layer_shell(
+                    |_| Default::default(),
+                    move |_: &mut HomeApp| SctkLayerSurfaceSettings {
+                        id: surface,
+                        layer: Layer::Overlay,
+                        keyboard_interactivity: KeyboardInteractivity::None,
+                        input_zone: None,
+                        anchor: Anchor::TOP,
+                        output: IcedOutput::Active,
+                        namespace: "phasma-annonce".into(),
+                        size: Some((Some(ANNOUNCE_WIDTH), Some(ANNOUNCE_HEIGHT))),
+                        margin: IcedMargin {
+                            top: 56,
+                            ..IcedMargin::default()
+                        },
+                        exclusive_zone: 0,
+                        size_limits: Limits::NONE.min_width(1.0).min_height(1.0),
+                    },
+                    None,
+                ),
+            )));
+        }
+        cosmic::app::Task::batch(tasks)
+    }
+
+    /// Ferme l'annonce en l'animant ; elle s'en va à la fin de l'animation.
+    fn close_announce(&mut self) -> cosmic::app::Task<Message> {
+        if let Some(id) = self.announce.as_ref().map(|a| a.surface) {
+            self.leave(id, self.look.motion);
+        }
+        cosmic::app::Task::none()
+    }
+
+    /// « <état> démarre », la raison, Annuler (désactive l'état s'il est toujours actif) et OK.
+    fn announce_view(&self, a: &Announce) -> Element<'_, Message> {
+        let Some(d) = self.state(&a.state) else {
+            return widget::Space::new().into();
+        };
+        let look = self.vlook();
+        let color = look.state_color.unwrap_or(look.accent);
+        let dot = dot(color, 12.0);
+        let words = widget::column::with_capacity(2)
+            .push(
+                text(format!("{} démarre", d.name))
+                    .size(18)
+                    .font(look::display_font(look.typeface, true)),
+            )
+            .push(text(states::describe(&d.trigger())).size(12))
+            .width(Length::Fill);
+        let cancel = EngineCommand::IfActive(
+            Some(d.id.clone()),
+            Box::new(EngineCommand::Deactivate(DeactivationReason::Manual)),
+        );
+        let row = widget::row::with_capacity(4)
+            .push(dot)
+            .push(words)
+            .push(button::standard("Annuler").on_press(Message::StateCmd(a.surface, cancel)))
+            .push(button::suggested("OK").on_press(Message::CloseAnnounce))
+            .spacing(12)
+            .align_y(Alignment::Center);
+        let panel = look::panel_style(look, 0.94);
+        let panel = container(row)
+            .padding([14, 18])
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(cosmic::iced::alignment::Vertical::Center)
+            .class(cosmic::theme::Container::custom(move |_| panel))
+            .into();
+        self.squares_over(a.surface, panel)
+    }
+
+    fn handle(&mut self, message: Message) -> cosmic::app::Task<Message> {
+        match message {
+            Message::Output(out) => return self.output_event(out.0, out.1),
+
+            Message::Launch(id) => {
+                self.error = (self.launch)(&id)
+                    .err()
+                    .map(|e| format!("Lancement impossible : {e}"));
+            }
+            Message::SetMode(id, mode) => {
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.mode = mode;
+                }
+            }
+            Message::AddApp(id, app) => {
+                if let Some(page) = self.page_of(id) {
+                    self.change(|h| h.add_app(page, &app, None));
+                }
+            }
+            Message::RemoveApp(id, app) => {
+                if let Some(page) = self.page_of(id) {
+                    self.change(|h| h.remove_app(page, &app));
+                }
+            }
+            Message::MoveApp(id, app, forward) => {
+                if let Some(page) = self.page_of(id) {
+                    let to = self.home.neighbour(page, forward);
+                    if to != page {
+                        self.change(|h| h.move_app(page, &app, to, None));
+                    }
+                }
+            }
+            Message::AddPage(id) => {
+                if let Some(page) = self.page_of(id)
+                    && self.change(|h| h.add_page(Some(page)).map(|_| ()))
+                {
+                    let new = page + 1;
+                    for (sid, s) in &mut self.surfaces {
+                        s.page = if *sid == id {
+                            new
+                        } else {
+                            model::page_after_insert(s.page, new)
+                        };
+                    }
+                }
+            }
+            Message::RemovePage(id) => {
+                if let Some(page) = self.page_of(id)
+                    && self.change(|h| h.remove_page(page))
+                {
+                    let remaining = self.home.pages.len();
+                    for s in self.surfaces.values_mut() {
+                        s.page = model::page_after_remove(s.page, page, remaining);
+                    }
+                }
+            }
+            Message::GoTo(id, page) => {
+                if let Some(s) = self.surfaces.get_mut(&id)
+                    && page < self.home.pages.len()
+                {
+                    s.page = page;
+                    s.left = 0;
+                    self.error = None;
+                }
+            }
+            Message::Wheel(id, x, y) => {
+                let now = self.start.elapsed().as_secs_f64();
+                let left_count = self.left_pages().len();
+                let pages = if self.replacing_state().is_some() {
+                    1
+                } else {
+                    self.home.pages.len()
+                };
+                let spaces = self.look.parallax == Parallax::Spaces;
+                let (axis, lines) = if y.abs() >= x.abs() {
+                    (model::Axis::Vertical, y)
+                } else {
+                    (model::Axis::Horizontal, x)
+                };
+                if let Some(s) = self.surfaces.get_mut(&id)
+                    && let Some(forward) = s.pager.scroll(lines, now)
+                {
+                    (s.left, s.page) = if spaces {
+                        model::spaces_position(s.left, s.page, axis, forward, left_count, pages)
+                    } else {
+                        // PX1 : une seule file, de la plus lointaine page d'état à la dernière
+                        // page de l'accueil ; les deux sens de la molette la parcourent.
+                        model::scroll_position(s.left, s.page, forward, left_count, pages)
+                    };
+                    self.error = None;
+                }
+            }
+            Message::Cursor(id, p) => {
+                self.cursor = Some((id, p));
+                self.drag_move(id, p);
+                if let Some(s) = self.surfaces.get(&id)
+                    && s.size.width > 0.0
+                {
+                    self.send(&PointerMessage::At {
+                        output: s.name.clone(),
+                        x: f64::from(p.x),
+                        y: f64::from(p.y),
+                        width: f64::from(s.size.width),
+                        height: f64::from(s.size.height),
+                    });
+                }
+            }
+            Message::CursorLeft(id) => {
+                if let Some(s) = self.surfaces.get(&id) {
+                    self.send(&PointerMessage::Left {
+                        output: s.name.clone(),
+                    });
+                }
+            }
+            Message::Resized(id, size) => {
+                self.surface_opened(id);
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.size = size;
+                } else {
+                    self.sizes.insert(id, size);
+                }
+                // Le lanceur vient de s'ouvrir : le clavier va à sa recherche.
+                if self.launcher.as_ref().is_some_and(|l| l.surface == id) {
+                    return launcher::focus();
+                }
+            }
+            Message::Tick => {
+                if let Some(home) = (self.reload)() {
+                    self.home = home;
+                    let last = self.home.pages.len().saturating_sub(1);
+                    for s in self.surfaces.values_mut() {
+                        s.page = s.page.min(last);
+                    }
+                }
+                if let Some(states) = (self.reload_states)() {
+                    self.states = states;
+                    self.clamp_left();
+                }
+                if let Some(engine) = (self.reload_engine)() {
+                    self.engine = engine;
+                    self.clamp_left();
+                }
+                if let Some(style) = (self.reload_style)() {
+                    self.style = style;
+                }
+                self.refresh_look();
+                let now = self.start.elapsed().as_secs_f64();
+                if self
+                    .last_eval
+                    .is_none_or(|t| (now - t) * 1000.0 >= TriggerDebouncer::TICK_MS as f64)
+                {
+                    self.evaluate();
+                }
+                return cosmic::app::Task::batch([self.refresh_widgets(), self.refresh_contours()]);
+            }
+            Message::StateCmd(id, cmd) => {
+                self.user_command(&cmd);
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.left = 0;
+                }
+                self.clamp_left();
+            }
+            Message::GoLeft(id, k) => {
+                let max = self.left_pages().len();
+                if let Some(s) = self.surfaces.get_mut(&id) {
+                    s.left = k.min(max);
+                }
+            }
+            Message::CloseAnnounce => return self.close_announce(),
+            Message::MotionFrame => return self.motion_frame(),
+            Message::ToggleLauncher => return self.toggle_launcher(),
+            Message::LauncherQuery(q) => self.launcher_query(q),
+            Message::LauncherSubmit => return self.launcher_submit(),
+            Message::LauncherPick(_) if self.launcher_leaving() => {}
+            Message::LauncherPick(p) => return self.pick(p),
+            Message::LauncherCategory(c) => self.launcher_category(c),
+            Message::LauncherKey(window, k) => {
+                if self.launcher.as_ref().is_some_and(|l| l.surface == window) {
+                    return self.launcher_key(k);
+                }
+            }
+            Message::Ignore => {}
+            Message::ToggleDashboard => return self.toggle_dashboard(),
+            Message::Idle(true) | Message::ShowSleep => return self.open_sleep(),
+            Message::Idle(false) => return self.close_sleep(false),
+            Message::WakeUp => return self.close_sleep(true),
+            Message::SleepPointer(at) => return self.sleep_pointer(at),
+            Message::ContoursLoaded(cache) => self.contours_loaded(*cache),
+            Message::DragStart(id, w) => self.drag_start(id, w),
+            Message::DragEnd => self.drag_end(),
+            Message::WidgetData(id, result) => {
+                let now = self.start.elapsed().as_secs_f64();
+                let st = self.widget_states.entry(id).or_default();
+                st.loading = false;
+                st.last = Some(now);
+                match result {
+                    Ok(v) => {
+                        st.values = Some(v);
+                        st.error = None;
+                    }
+                    // Les dernières valeurs restent affichées, avec l'erreur en dessous.
+                    Err(e) => st.error = Some(e),
+                }
+                // Nouvelles données : les déclencheurs d'API sont réévalués tout de suite.
+                self.evaluate();
+            }
+        }
+        cosmic::app::Task::none()
     }
 }
 
 /// Instant présent en ms (horloge murale), pour `activatedAt` / `suspendedAt`.
-fn epoch_ms() -> i64 {
+pub(crate) fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Point de couleur (annonce, résultats du lanceur).
+fn dot<'a>(c: phasma_core::style::Rgba, size: f32) -> Element<'a, Message> {
+    container(widget::Space::new())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .class(cosmic::theme::Container::custom(move |_| {
+            container::Style {
+                background: Some(cosmic::iced::Background::Color(look::color(c))),
+                border: Border {
+                    radius: (size / 2.0).into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }))
+        .into()
 }

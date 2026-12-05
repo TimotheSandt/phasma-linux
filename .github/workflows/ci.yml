@@ -23,10 +23,11 @@ jobs:
       - name: Paquets système
         # libwayland-dev : compilation du fond ; libxkbcommon-dev : page d'accueil (libcosmic) ;
         # sway, grim, mesa : tests du fond et de l'accueil sans écran ; dbus, systemd (busctl) :
-        # bus de session privé du test de l'accueil.
+        # bus de session privé du test de l'accueil ; wtype : clavier virtuel du test du lanceur ;
+        # jq : place réservée par la colonne de widgets (test des widgets).
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim mesa-vulkan-drivers dbus systemd
+          sudo apt-get install -y -q --no-install-recommends libwayland-dev libxkbcommon-dev pkg-config sway grim wtype jq mesa-vulkan-drivers dbus systemd
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -70,6 +71,22 @@ jobs:
           scripts/test-fond-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/fond"
       - name: Page d'accueil sur sway sans écran (clic, molette, souris transmise au fond)
         run: scripts/test-accueil-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/accueil"
+      - name: Styles du bureau sur sway sans écran (style choisi, style imposé par un état)
+        run: scripts/test-styles-sway.sh target/debug "$RUNNER_TEMP/demo/styles"
+      - name: Lanceur sur sway sans écran (touche Super, clavier virtuel, LA1 à LA4)
+        run: scripts/test-lanceur-sway.sh target/debug "$RUNNER_TEMP/demo/lanceur"
+      - name: Widgets sur sway sans écran (WD1 libres, WD2 colonne, WD4 tableau de bord)
+        run: scripts/test-widgets-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/widgets"
+      - name: Screen States sur sway sans écran (SS3 bords, PX3 navigation, SS4 éditeur)
+        run: scripts/test-etats-sway.sh target/debug "$RUNNER_TEMP/demo/etats"
+      - name: Parallax des pages et des états sur sway sans écran (PX1, PX3, MB5)
+        run: scripts/test-parallax-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/parallax"
+      - name: Veille en courbes de niveau sur sway sans écran (VR2, à la demande et après une minute)
+        run: scripts/test-veille-sway.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/veille"
+      - name: "Thème de démarrage Plymouth (VR3 : couches, script, installation dans l'image)"
+        run: scripts/test-demarrage.sh target/debug "$MIDAS_MODEL" "$RUNNER_TEMP/demo/demarrage"
+      - name: Animations MB1 à MB5 et cadres FE2, FE4 sur sway sans écran
+        run: scripts/test-animations-sway.sh target/debug "$RUNNER_TEMP/demo/animations"
       - name: Captures de la démo
         if: always()
         uses: actions/upload-artifact@v4

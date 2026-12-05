@@ -12,6 +12,9 @@ pub struct Motion {
     pub config: ParallaxConfig,
     smoother: Smoother,
     target: (f32, f32),
+    /// Place de la page montrée (LNX-77), vers laquelle les couches glissent plus lentement.
+    view: Smoother,
+    view_target: (f32, f32),
     last_frame: Option<f64>,
 }
 
@@ -21,6 +24,8 @@ impl Motion {
             config,
             smoother: Smoother::default(),
             target: (0.0, 0.0),
+            view: Smoother::default(),
+            view_target: (0.0, 0.0),
             last_frame: None,
         }
     }
@@ -35,11 +40,19 @@ impl Motion {
         self.target = (0.0, 0.0);
     }
 
+    /// L'accueil montre une autre page : place dans `[-1, 1]²` (voir `PointerMessage::View`).
+    pub fn view_to(&mut self, x: f64, y: f64) {
+        self.view_target = (x.clamp(-1.0, 1.0) as f32, y.clamp(-1.0, 1.0) as f32);
+    }
+
     /// Faut-il dessiner une nouvelle image ?
     pub fn animating(&self) -> bool {
         !self
             .smoother
             .settled(self.target, self.config.max_offset_px)
+            || !self
+                .view
+                .settled(self.view_target, self.config.page_travel_px)
     }
 
     /// Avance l'animation à l'instant `now` (secondes) et renvoie les décalages des `n` couches,
@@ -50,14 +63,23 @@ impl Motion {
             .map_or(1.0 / 60.0, |t| (now - t) as f32)
             .clamp(0.0, MAX_DT);
         self.smoother.step(self.target, dt, self.config.smoothing_s);
+        self.view
+            .step(self.view_target, dt, self.config.page_smoothing_s);
         if self.animating() {
             self.last_frame = Some(now);
         } else {
             // Au repos : on se cale exactement sur la cible et on oublie l'horloge.
             self.smoother.pos = self.target;
+            self.view.pos = self.view_target;
             self.last_frame = None;
         }
-        self.config.offsets(self.smoother.pos, n)
+        let page = self.config.page_offsets(self.view.pos, n);
+        self.config
+            .offsets(self.smoother.pos, n)
+            .into_iter()
+            .zip(page)
+            .map(|(a, b)| (a.0 + b.0, a.1 + b.1))
+            .collect()
     }
 }
 
@@ -92,6 +114,39 @@ mod tests {
         let o = m.tick(t + 1.0, 2);
         assert!(
             (o[1].0 - 24.0).abs() < 1e-3 && (o[1].1 - 24.0).abs() < 1e-3,
+            "{o:?}"
+        );
+    }
+
+    #[test]
+    fn page_change_glides_layers_then_rests() {
+        let cfg = ParallaxConfig::default();
+        let mut m = Motion::new(cfg);
+        m.view_to(1.0, 0.0);
+        assert!(m.animating());
+        let first = m.tick(0.0, 3);
+        // Un premier pas, pas un saut.
+        assert!(first[2].0.abs() < cfg.page_travel_px * 0.2, "{first:?}");
+        let mut t = 0.0;
+        let mut frames = 0;
+        while m.animating() && frames < 1000 {
+            t += 1.0 / 60.0;
+            m.tick(t, 3);
+            frames += 1;
+        }
+        assert!(frames < 240, "{frames} images");
+        let o = m.tick(t + 1.0, 3);
+        assert!((o[2].0 + cfg.page_travel_px).abs() < 1e-3, "{o:?}");
+        assert!(o[0].0.abs() < o[2].0.abs(), "le fond glisse moins : {o:?}");
+        // Le pointeur s'ajoute au glissement de page.
+        m.pointer_at(0.0, 500.0, (1000, 1000));
+        for _ in 0..300 {
+            t += 1.0 / 60.0;
+            m.tick(t, 3);
+        }
+        let o = m.tick(t, 3);
+        assert!(
+            (o[2].0 - (cfg.max_offset_px - cfg.page_travel_px)).abs() < 1e-2,
             "{o:?}"
         );
     }

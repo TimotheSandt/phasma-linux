@@ -94,14 +94,162 @@ pub fn scroll_position(
     }
 }
 
+/// Sens d'un geste de molette (ou de pavé tactile).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+/// Navigation PX3 : à l'horizontale, on change de page de l'accueil (la page d'un Screen State
+/// est seule, l'horizontale n'y fait rien) ; à la verticale, on passe de l'accueil (`left` = 0)
+/// aux pages des états actifs ou en pause (1 = le plus proche), vers le bas si `forward`. La
+/// page de l'accueil est gardée pour le retour.
+pub fn spaces_position(
+    left: usize,
+    page: usize,
+    axis: Axis,
+    forward: bool,
+    left_count: usize,
+    pages: usize,
+) -> (usize, usize) {
+    let last = pages.saturating_sub(1);
+    let page = page.min(last);
+    match axis {
+        Axis::Horizontal if left == 0 => {
+            let page = if forward {
+                (page + 1).min(last)
+            } else {
+                page.saturating_sub(1)
+            };
+            (0, page)
+        }
+        Axis::Horizontal => (left.min(left_count), page),
+        Axis::Vertical if forward => ((left + 1).min(left_count), page),
+        Axis::Vertical => (left.saturating_sub(1).min(left_count), page),
+    }
+}
+
+/// Place de la page montrée, pour le glissement du fond (LNX-77) : de -1 à 1 sur chaque axe.
+/// PX1 (`spaces` faux) : une seule file à l'horizontale, des pages d'états (à gauche) à la
+/// dernière page de l'accueil. PX3 : les pages de l'accueil à l'horizontale, l'accueil puis les
+/// états à la verticale. Une seule place sur un axe : 0 (centre).
+pub fn view_fraction(
+    left: usize,
+    page: usize,
+    left_count: usize,
+    pages: usize,
+    spaces: bool,
+) -> (f64, f64) {
+    let spread = |i: usize, n: usize| {
+        if n <= 1 {
+            0.0
+        } else {
+            (2.0 * i.min(n - 1) as f64 / (n - 1) as f64) - 1.0
+        }
+    };
+    let pages = pages.max(1);
+    let left = left.min(left_count);
+    if spaces {
+        (spread(page, pages), spread(left, left_count + 1))
+    } else {
+        let at = if left > 0 {
+            left_count - left
+        } else {
+            left_count + page
+        };
+        (spread(at, left_count + pages), 0.0)
+    }
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
 }
 
+/// Durée d'une annonce de bascule (SS2), en secondes.
+pub const ANNOUNCE_SECS: f64 = 6.0;
+
+/// État à annoncer (SS2) quand l'actif passe de `before` à `after` : seulement un état qui
+/// démarre de lui-même (déclencheur). Un état activé par l'utilisateur, une reprise du même
+/// état ou une fin ne s'annoncent pas.
+pub fn announced(
+    before: Option<&phasma_core::states::ActiveState>,
+    after: Option<&phasma_core::states::ActiveState>,
+) -> Option<String> {
+    let a = after?;
+    let started = before.is_none_or(|b| b.state_id != a.state_id);
+    (started && a.source == phasma_core::states::ActivationSource::Trigger)
+        .then(|| a.state_id.clone())
+}
+/// Pixels RGBA d'un masque en niveaux de gris (veille VR2) : couleur `rgb` (0 à 1) partout,
+/// opacité = valeur du masque × `strength`. Le noir du masque devient transparent.
+pub fn tint_mask(mask: &[u8], rgb: [f32; 3], strength: f32) -> Vec<u8> {
+    let c = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let k = strength.clamp(0.0, 1.0);
+    // Table des 256 opacités : la boucle reste rapide même compilée sans optimisation.
+    let alpha: Vec<u8> = (0..=255u8).map(|m| (m as f32 * k).round() as u8).collect();
+    let mut out = Vec::with_capacity(mask.len() * 4);
+    for &m in mask {
+        out.extend_from_slice(&[c[0], c[1], c[2], alpha[m as usize]]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mask_becomes_tinted_lines_on_transparent() {
+        let px = tint_mask(&[0, 255, 128], [1.0, 0.5, 0.0], 0.5);
+        assert_eq!(px.len(), 12);
+        assert_eq!(
+            &px[0..4],
+            &[255, 128, 0, 0],
+            "hors des traits : transparent"
+        );
+        assert_eq!(&px[4..8], &[255, 128, 0, 128]);
+        assert_eq!(px[11], 64);
+    }
+
+    #[test]
+    fn spaces_pages_across_states_down() {
+        use Axis::{Horizontal as H, Vertical as V};
+        // Deux pages d'accueil, deux états : l'horizontale tourne les pages, sans aller aux états.
+        assert_eq!(spaces_position(0, 0, H, true, 2, 2), (0, 1));
+        assert_eq!(spaces_position(0, 1, H, true, 2, 2), (0, 1));
+        assert_eq!(spaces_position(0, 0, H, false, 2, 2), (0, 0));
+        // La verticale descend vers les états en gardant la page, et remonte à l'accueil.
+        assert_eq!(spaces_position(0, 1, V, true, 2, 2), (1, 1));
+        assert_eq!(spaces_position(1, 1, V, true, 2, 2), (2, 1));
+        assert_eq!(spaces_position(2, 1, V, true, 2, 2), (2, 1));
+        assert_eq!(spaces_position(2, 1, V, false, 2, 2), (1, 1));
+        assert_eq!(spaces_position(1, 1, V, false, 2, 2), (0, 1));
+        // Sur la page d'un état, l'horizontale ne fait rien.
+        assert_eq!(spaces_position(1, 0, H, true, 2, 2), (1, 0));
+        // Aucun état : la verticale reste sur l'accueil ; un état disparu ramène à l'accueil.
+        assert_eq!(spaces_position(0, 0, V, true, 0, 2), (0, 0));
+        assert_eq!(spaces_position(2, 0, V, false, 0, 2), (0, 0));
+    }
+
+    #[test]
+    fn view_follows_the_page_shown() {
+        // Une seule page, sans état : centre.
+        assert_eq!(view_fraction(0, 0, 0, 1, false), (0.0, 0.0));
+        // PX1 : deux états à gauche, trois pages ; la file va de l'état le plus lointain (-1) à la
+        // dernière page (1).
+        assert_eq!(view_fraction(2, 0, 2, 3, false), (-1.0, 0.0));
+        assert_eq!(view_fraction(0, 0, 2, 3, false), (0.0, 0.0));
+        assert_eq!(view_fraction(0, 2, 2, 3, false), (1.0, 0.0));
+        // PX3 : pages à l'horizontale, accueil (-1) puis états à la verticale.
+        assert_eq!(view_fraction(0, 1, 2, 3, true), (0.0, -1.0));
+        assert_eq!(view_fraction(2, 1, 2, 3, true), (0.0, 1.0));
+        assert_eq!(view_fraction(1, 0, 2, 3, true), (-1.0, 0.0));
+        // Sans état, la verticale reste au centre ; une place hors limites est ramenée.
+        assert_eq!(view_fraction(0, 9, 0, 2, true), (1.0, 0.0));
+        assert_eq!(view_fraction(5, 0, 1, 2, true), (-1.0, 1.0));
+    }
 
     #[test]
     fn one_notch_turns_one_page() {
@@ -170,5 +318,23 @@ mod tests {
         assert_eq!(columns(1920.0, 120.0, 24.0), 12);
         assert_eq!(columns(600.0, 120.0, 24.0), 4);
         assert_eq!(columns(10.0, 120.0, 24.0), 1);
+    }
+
+    #[test]
+    fn only_states_that_start_by_themselves_are_announced() {
+        use phasma_core::states::{ActivationSource, ActiveState};
+        let st = |id: &str, source| ActiveState {
+            state_id: id.into(),
+            source,
+            ends_with_event: true,
+            activated_at: 0,
+        };
+        let f1 = st("f1", ActivationSource::Trigger);
+        let user = st("lecture", ActivationSource::User);
+        assert_eq!(announced(None, Some(&f1)), Some("f1".into()));
+        assert_eq!(announced(Some(&user), Some(&f1)), Some("f1".into()));
+        assert_eq!(announced(Some(&f1), Some(&f1)), None, "déjà actif");
+        assert_eq!(announced(None, Some(&user)), None, "choisi à la main");
+        assert_eq!(announced(Some(&f1), None), None, "fin");
     }
 }

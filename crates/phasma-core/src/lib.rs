@@ -6,8 +6,13 @@
 pub mod apps;
 pub mod hosts;
 pub mod jsonpath;
+pub mod launcher;
+pub mod motion;
 pub mod pages;
 pub mod pointer;
+pub mod sleep;
+pub mod state_edit;
 pub mod states;
+pub mod style;
 pub mod trigger;
 pub mod widget;
