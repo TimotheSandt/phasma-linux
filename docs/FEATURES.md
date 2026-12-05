@@ -16,4 +16,4 @@
 | LNX-31 | Widgets affichés + appels d'API | L4 | Partiel (widgets au format Android installés, posés sur une page et rafraîchis par l'accueil, vérifié sous sway ; pas d'éditeur, pas de mode « événement » ; pas encore vu sur COSMIC) |
 | LNX-32 | Plusieurs pages d'accueil, chacune avec ses propres apps et widgets (comme sur Android, en plus des bureaux virtuels) | L4 | Partiel (pages affichées par l'accueil, molette et points pour changer de page ; apps ajoutées, retirées, déplacées et pages ajoutées ou retirées à la souris, vérifié sous sway ; widgets posés en ligne de commande ; pas encore utilisé sur un vrai COSMIC) |
 | LNX-40 | Moteur de Screen States | L5 | Partiel (moteur porté d'Android, états installés en ligne de commande, évalués en continu par l'accueil et affichés : remplacement de l'accueil, page de gauche, pause et reprise ; vérifié sous sway, pas encore sur un vrai COSMIC ; pas d'éditeur graphique) |
-| LNX-50 | ISO installable | L6 | Absent |
+| LNX-50 | ISO installable | L6 | Partiel (ISO construite en CI et démarrée dans une VM jusqu'à l'installateur interactif ; installation complète et vrai PC pas encore faits) |

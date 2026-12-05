@@ -17,7 +17,24 @@ GitHub → Packages → `phasma-linux` → Package settings → Change visibilit
 gh api /users/TimotheSandt/packages/container/phasma-linux --jq '{name, visibility}'   # attendu : "public"
 ```
 
-## Installer sur une Fedora Atomic existante (avant l'ISO du jalon L6)
+## Installer avec l'ISO (LNX-50)
+L'ISO est construite par la CI (`.github/workflows/iso.yml`) : à chaque tag `v*`, ou à la main
+(Actions → « ISO d'installation » → Run workflow, canal `latest` ou `dev`). Elle se télécharge dans
+les artefacts du run (`phasma-linux-<canal>-iso`, gardés 30 jours) avec son empreinte SHA-256.
+Attention : l'ISO contient l'image du canal au moment du build (`latest` pour un tag), pas
+forcément celle du tag ; une fois installé, le système se met de toute façon à jour depuis GHCR.
+
+1. Vérifier l'empreinte : `sha256sum -c phasma-linux-latest.iso.sha256`.
+2. Copier l'ISO sur une clé USB (tout son contenu est effacé) : par exemple avec Fedora Media
+   Writer, ou `sudo dd if=phasma-linux-latest.iso of=/dev/sdX bs=4M status=progress oflag=sync`
+   en vérifiant bien `/dev/sdX` (`lsblk`).
+3. Démarrer le PC sur la clé (menu de démarrage du firmware), choisir « Install », puis suivre
+   l'installateur : langue, clavier, disque, compte utilisateur. Rien n'est automatique : aucun
+   disque n'est effacé sans votre choix.
+4. Au redémarrage : session COSMIC avec le fond parallax et l'accueil PHASMA. Le système suit
+   `ghcr.io/timothesandt/phasma-linux:latest` : mises à jour automatiques (voir plus bas).
+
+## Installer sur une Fedora Atomic existante (sans ISO)
 ```bash
 sudo bootc switch ghcr.io/timothesandt/phasma-linux:latest
 systemctl reboot
