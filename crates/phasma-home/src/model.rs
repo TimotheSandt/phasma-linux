@@ -74,6 +74,26 @@ pub fn page_after_remove(page: usize, removed: usize, remaining: usize) -> usize
     page.min(remaining.saturating_sub(1))
 }
 
+/// Molette avec des pages à gauche : `left` > 0 = page de gauche (1 la plus proche), sinon
+/// `page` parmi `pages` pages d'accueil. Renvoie la nouvelle position, sans boucler.
+pub fn scroll_position(
+    left: usize,
+    page: usize,
+    forward: bool,
+    left_count: usize,
+    pages: usize,
+) -> (usize, usize) {
+    let last = pages.saturating_sub(1);
+    let page = page.min(last);
+    match (left, forward) {
+        (0, true) => (0, (page + 1).min(last)),
+        (0, false) if page > 0 => (0, page - 1),
+        (0, false) => (usize::from(left_count > 0), 0),
+        (k, true) => (k - 1, 0),
+        (k, false) => ((k + 1).min(left_count), 0),
+    }
+}
+
 /// Nombre de colonnes de la grille pour une largeur disponible (pixels logiques).
 pub fn columns(width: f32, tile: f32, spacing: f32) -> usize {
     (((width + spacing) / (tile + spacing)).floor() as usize).clamp(1, 12)
@@ -125,6 +145,23 @@ mod tests {
         // … ou la précédente si c'était la dernière.
         assert_eq!(page_after_remove(2, 2, 2), 1);
         assert_eq!(page_after_remove(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn scrolling_reaches_the_left_pages() {
+        // Deux pages d'accueil, deux pages de gauche.
+        assert_eq!(scroll_position(0, 1, false, 2, 2), (0, 0));
+        assert_eq!(scroll_position(0, 0, false, 2, 2), (1, 0));
+        assert_eq!(scroll_position(1, 0, false, 2, 2), (2, 0));
+        assert_eq!(scroll_position(2, 0, false, 2, 2), (2, 0), "pas de boucle");
+        assert_eq!(scroll_position(2, 0, true, 2, 2), (1, 0));
+        assert_eq!(scroll_position(1, 0, true, 2, 2), (0, 0));
+        assert_eq!(scroll_position(0, 0, true, 2, 2), (0, 1));
+        assert_eq!(scroll_position(0, 1, true, 2, 2), (0, 1));
+        // Sans page de gauche : on reste sur la première page.
+        assert_eq!(scroll_position(0, 0, false, 0, 2), (0, 0));
+        // État qui remplace l'accueil : une seule « page d'accueil ».
+        assert_eq!(scroll_position(0, 3, true, 0, 1), (0, 0));
     }
 
     #[test]

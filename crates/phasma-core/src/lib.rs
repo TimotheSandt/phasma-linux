@@ -8,5 +8,6 @@ pub mod hosts;
 pub mod jsonpath;
 pub mod pages;
 pub mod pointer;
+pub mod states;
 pub mod trigger;
 pub mod widget;
