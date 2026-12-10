@@ -220,7 +220,7 @@ enum Message {
     /// Clic ou touche sur la veille.
     WakeUp,
     /// La souris bouge sur la veille.
-    SleepPointer(Point),
+    SleepPointer(Option<SurfaceId>, Point),
     /// Contours de la veille prêts (ou illisibles).
     ContoursLoaded(Box<Option<sleep::ContourCache>>),
     /// Une image d'animation (LNX-79).
@@ -1452,7 +1452,7 @@ impl HomeApp {
             Message::Idle(true) | Message::ShowSleep => return self.open_sleep(),
             Message::Idle(false) => return self.close_sleep(false),
             Message::WakeUp => return self.close_sleep(true),
-            Message::SleepPointer(at) => return self.sleep_pointer(at),
+            Message::SleepPointer(surface, at) => return self.sleep_pointer(surface, at),
             Message::ContoursLoaded(cache) => self.contours_loaded(*cache),
             Message::DragStart(id, w) => self.drag_start(id, w),
             Message::DragEnd => self.drag_end(),
