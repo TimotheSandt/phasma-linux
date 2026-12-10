@@ -27,6 +27,9 @@ pub(super) struct Launcher {
     pub selected: usize,
     pub category: Option<Category>,
     pub recent: Vec<RecentFile>,
+    /// Écran d'accueil sous la souris à l'ouverture : celui de l'écran du lanceur, où va une
+    /// app ajoutée d'un clic droit (le pointeur est ensuite sur la surface du lanceur).
+    pub home: Option<SurfaceId>,
     /// Réponse au dernier clic droit (« ajoutée à l'accueil », ou pourquoi non).
     pub notice: Option<String>,
 }
@@ -156,6 +159,10 @@ impl HomeApp {
             selected: 0,
             category: None,
             recent,
+            home: self
+                .cursor
+                .map(|(id, _)| id)
+                .filter(|id| self.surfaces.contains_key(id)),
             notice: None,
         });
         self.appear(surface, self.look.motion, self.dock_distance());
@@ -574,10 +581,14 @@ impl HomeApp {
         }
     }
 
-    /// Page montrée là où est la souris (sinon sur le premier écran) : là où va une app ajoutée.
+    /// Page où va une app ajoutée : celle de l'écran où le lanceur s'est ouvert (revue de #56),
+    /// sinon du dernier écran d'accueil survolé, sinon du premier écran.
     fn target_page(&self) -> usize {
-        self.cursor
-            .and_then(|(id, _)| self.surfaces.get(&id).map(|s| s.page))
+        self.launcher
+            .as_ref()
+            .and_then(|l| l.home)
+            .or(self.cursor.map(|(id, _)| id))
+            .and_then(|id| self.surfaces.get(&id).map(|s| s.page))
             .unwrap_or_else(|| self.current_page())
     }
 

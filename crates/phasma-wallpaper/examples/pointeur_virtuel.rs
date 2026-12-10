@@ -1,8 +1,8 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
-//! (taille donnée en arguments), `clic` (bouton gauche), `clic-droit`, `appui` puis `lache` (bouton tenu,
-//! pour glisser), `molette <crans>` (vers le bas si positif) ou `molette-h <crans>` (vers la
-//! droite si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
+//! (taille donnée en arguments), `clic` (bouton gauche), `clic-droit`, `appui` puis `lache`
+//! (bouton tenu, pour glisser), `molette <crans>` (vers le bas si positif) ou `molette-h <crans>`
+//! (vers la droite si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
 //!
 //! ```sh
