@@ -2,6 +2,8 @@
 //! une app, un double clic ou Entrée l'ouvre, Suppr la retire, Échap désélectionne ; le clic
 //! droit ouvre un menu (sur une app : ouvrir, retirer, changer de page ; sur le fond : ajouter
 //! des apps, modifier l'accueil, pages). Plus de bouton « Modifier » sur l'accueil.
+//! Glisser une app (LNX-93) la range à côté d'une autre, ou sur un autre écran ; tenue au bord
+//! de l'écran, elle fait tourner la page (attente plus longue avec plusieurs écrans).
 
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::{Alignment, Length, Point};
@@ -31,6 +33,25 @@ pub(super) struct Menu {
     pub target: Target,
 }
 
+/// Bouton tenu sur une app : devient un glisser au-delà de `model::DRAG_START` px.
+#[derive(Debug, Clone)]
+pub(super) struct Press {
+    pub surface: SurfaceId,
+    pub app: String,
+    pub at: Point,
+}
+
+/// App en train d'être glissée (LNX-93).
+#[derive(Debug, Clone)]
+pub(super) struct AppDrag {
+    pub app: String,
+    /// Page d'où elle vient.
+    pub from: usize,
+    /// App survolée : l'app glissée s'y range à côté.
+    pub hover: Option<String>,
+    pub edge: model::EdgeHold,
+}
+
 /// Touches de l'édition directe, quand une app est sélectionnée.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum EditKey {
@@ -52,10 +73,12 @@ impl HomeApp {
     /// Une app de la page d'accueil : clic pour sélectionner, double clic pour ouvrir, clic droit
     /// pour son menu.
     pub(super) fn home_tile(&self, surface: SurfaceId, app: &str) -> Element<'_, Message> {
+        let dragging = self.app_drag.as_ref();
         let selected = self
             .selection
             .as_ref()
-            .is_some_and(|(s, a)| *s == surface && a == app);
+            .is_some_and(|(s, a)| *s == surface && a == app)
+            || dragging.is_some_and(|d| d.hover.as_deref() == Some(app));
         let style = if selected {
             look::selected_style(self.vlook())
         } else {
@@ -69,6 +92,8 @@ impl HomeApp {
             .on_press(Message::Select(surface, app.to_string()))
             .on_double_click(Message::Launch(app.to_string()))
             .on_right_press(Message::OpenMenu(surface, Target::App(app.to_string())))
+            .on_enter(Message::AppHover(Some(app.to_string())))
+            .on_exit(Message::AppHoverEnd(app.to_string()))
             .into()
     }
 
@@ -80,10 +105,21 @@ impl HomeApp {
         size: (f32, f32),
         page: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        let page: Element<'a, Message> = widget::mouse_area(page)
+        let mut page: Element<'a, Message> = widget::mouse_area(page)
             .on_press(Message::Deselect)
             .on_right_press(Message::OpenMenu(surface, Target::Desk))
             .into();
+        // L'icône de l'app glissée suit le pointeur.
+        if let (Some(d), Some((cid, p))) = (self.app_drag.as_ref(), self.cursor)
+            && cid == surface
+        {
+            let half = f32::from(super::ICON) / 2.0;
+            let ghost = container(self.app_icon(&d.app, super::ICON))
+                .padding([(p.y - half).max(0.0), 0.0, 0.0, (p.x - half).max(0.0)])
+                .width(Length::Fill)
+                .height(Length::Fill);
+            page = cosmic::iced::widget::stack([page, ghost.into()]).into();
+        }
         let Some(menu) = self.menu.as_ref().filter(|m| m.surface == surface) else {
             return page;
         };
@@ -208,6 +244,83 @@ impl HomeApp {
             EditKey::Delete => self.handle(Message::RemoveApp(surface, app)),
             EditKey::Open => self.handle(Message::Launch(app)),
             EditKey::Escape => cosmic::app::Task::none(),
+        }
+    }
+
+    /// Bouton tenu sur une app, puis le pointeur bouge : au-delà de quelques pixels, l'app est
+    /// glissée.
+    pub(super) fn app_drag_move(&mut self, surface: SurfaceId, p: Point) {
+        if self.app_drag.is_none() {
+            let Some(press) = self.press.as_ref() else {
+                return;
+            };
+            if press.surface != surface || press.at.distance(p) < model::DRAG_START {
+                return;
+            }
+            let from = self.page_of(surface).unwrap_or(self.home.home);
+            self.menu = None;
+            self.app_drag = Some(AppDrag {
+                app: press.app.clone(),
+                from,
+                hover: None,
+                edge: model::EdgeHold::default(),
+            });
+        }
+    }
+
+    /// Tenue au bord de l'écran pendant un glisser : la page tourne (pages activées).
+    pub(super) fn app_drag_tick(&mut self) {
+        let (Some(d), Some((id, p))) = (self.app_drag.as_mut(), self.cursor) else {
+            return;
+        };
+        let Some(s) = self.surfaces.get(&id).filter(|s| s.size.width > 0.0) else {
+            return;
+        };
+        let now = self.start.elapsed().as_secs_f64();
+        let hold = model::edge_hold_secs(self.surfaces.len());
+        if let Some(forward) = d.edge.update(p.x, s.size.width, now, hold) {
+            let page = s.page;
+            let to = self.home.neighbour(page, forward);
+            if to != page
+                && let Some(s) = self.surfaces.get_mut(&id)
+            {
+                s.page = to;
+                s.left = 0;
+            }
+        }
+    }
+
+    /// Bouton relâché : fin du clic, ou l'app glissée se pose sur la page de l'écran où est le
+    /// pointeur, à côté de l'app survolée.
+    pub(super) fn app_drop(&mut self) {
+        let press = self.press.take();
+        let Some(d) = self.app_drag.take() else {
+            return;
+        };
+        let surface = self
+            .cursor
+            .map(|(id, _)| id)
+            .filter(|id| self.surfaces.contains_key(id))
+            .or(press.map(|p| p.surface));
+        let Some(to) = surface.and_then(|id| self.page_of(id)) else {
+            return;
+        };
+        let Some(apps) = self.home.pages.get(to).map(|p| p.apps.clone()) else {
+            return;
+        };
+        let hover = d.hover.as_deref();
+        if to == d.from {
+            let now = apps.iter().position(|a| *a == d.app);
+            let place = model::drop_index(&apps, &d.app, hover);
+            if place != now {
+                self.change(|h| h.move_app(to, &d.app, to, place));
+            }
+        } else if !apps.contains(&d.app) {
+            let place = model::drop_index(&apps, &d.app, hover);
+            self.change(|h| h.move_app(d.from, &d.app, to, place));
+        }
+        if let Some(id) = surface {
+            self.selection = Some((id, d.app));
         }
     }
 }

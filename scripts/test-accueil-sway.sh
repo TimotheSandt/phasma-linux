@@ -193,6 +193,32 @@ pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-a"]], pages
 PY
 echo "OK Suppr : Témoin b sélectionné puis retiré de la page 2 (montrée après « Retirer la page »)"
+# Glisser une app (LNX-93). Page 2 : Témoin a puis Témoin b ; b glissée sur a passe devant.
+"$target/phasma-shell" pages add 2 temoin-b > /dev/null; sleep 3
+glisse() { # glisse <x y de départ> <x y>… : bouton tenu, pointeur déplacé par étapes, relâché
+  echo "$1" >&3; sleep 0.3; echo "appui" >&3; sleep 0.3; shift
+  for p in "$@"; do echo "$p" >&3; sleep 0.25; done
+  echo "lache" >&3; sleep 1
+}
+glisse "226 118" "200 118" "150 118" "100 118" "82 118"
+python3 - "$pages_file" <<'PY' || { echo "KO glisser dans la page"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK glisser : Témoin b rangé devant Témoin a, enregistré"
+# Témoin a tenu au bord gauche : la page 1 vient, il y est lâché.
+echo "226 118" >&3; sleep 0.3; echo "appui" >&3; sleep 0.3
+for p in "180 200" "100 250" "40 300" "10 300"; do echo "$p" >&3; sleep 0.25; done
+sleep 1.5; grim "$out/glisse-bord.png"
+for p in "200 350" "640 400"; do echo "$p" >&3; sleep 0.25; done
+echo "lache" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO glisser au bord"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b", "temoin-a"], ["temoin-b"]], pages
+PY
+echo "OK bord de l'écran : Témoin a tenu à gauche, la page 1 est venue, il y est posé"
 
 # 7. Screen State manuel qui remplace l'accueil : activé en ligne de commande, mis en pause d'un clic.
 printf '{"id":"jeu","name":"Soirée jeu","apps":["temoin-a"],"widgets":["meteo-test"]}\n' > "$run/jeu.json"

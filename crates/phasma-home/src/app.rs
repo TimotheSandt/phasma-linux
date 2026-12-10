@@ -150,6 +150,9 @@ struct HomeApp {
     selection: Option<(SurfaceId, String)>,
     /// Menu du clic droit ouvert (LNX-92).
     menu: Option<edit::Menu>,
+    /// Bouton tenu sur une app, et app glissée (LNX-93).
+    press: Option<edit::Press>,
+    app_drag: Option<edit::AppDrag>,
     /// Tableau de bord ouvert (WD4).
     dashboard: Option<SurfaceId>,
     /// Veille montrée (VR2), et ses contours déjà prêts.
@@ -215,6 +218,11 @@ enum Message {
     OpenMenu(SurfaceId, edit::Target),
     MenuPick(model::MenuItem),
     EditKey(edit::EditKey),
+    /// Glisser une app (LNX-93) : app survolée, quittée, bouton relâché, attente au bord.
+    AppHover(Option<String>),
+    AppHoverEnd(String),
+    AppDrop,
+    AppDragTick,
     LauncherCategory(Option<phasma_core::launcher::Category>),
     LauncherKey(SurfaceId, launcher::Key),
     /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
@@ -838,6 +846,8 @@ impl cosmic::Application for HomeApp {
             cursor: None,
             selection: None,
             menu: None,
+            press: None,
+            app_drag: None,
             dashboard: None,
             sleep: None,
             contour_cache: None,
@@ -908,6 +918,19 @@ impl cosmic::Application for HomeApp {
                 }
                 _ => None,
             }));
+        }
+        if self.press.is_some() || self.app_drag.is_some() {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::AppDrop)
+                }
+                _ => None,
+            }));
+        }
+        if self.app_drag.is_some() {
+            subs.push(
+                cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::AppDragTick),
+            );
         }
         if self.drag.is_some() {
             subs.push(event::listen_with(|event, _, _| match event {
@@ -1345,6 +1368,7 @@ impl HomeApp {
             Message::Cursor(id, p) => {
                 self.cursor = Some((id, p));
                 self.drag_move(id, p);
+                self.app_drag_move(id, p);
                 if let Some(s) = self.surfaces.get(&id)
                     && s.size.width > 0.0
                 {
@@ -1434,8 +1458,31 @@ impl HomeApp {
             Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::Select(id, app) => {
                 self.menu = None;
+                let at = self
+                    .cursor
+                    .filter(|(s, _)| *s == id)
+                    .map_or(Point::ORIGIN, |(_, p)| p);
+                self.press = Some(edit::Press {
+                    surface: id,
+                    app: app.clone(),
+                    at,
+                });
                 self.selection = Some((id, app));
             }
+            Message::AppHover(app) => {
+                if let Some(d) = self.app_drag.as_mut() {
+                    d.hover = app;
+                }
+            }
+            Message::AppHoverEnd(app) => {
+                if let Some(d) = self.app_drag.as_mut()
+                    && d.hover.as_deref() == Some(app.as_str())
+                {
+                    d.hover = None;
+                }
+            }
+            Message::AppDrop => self.app_drop(),
+            Message::AppDragTick => self.app_drag_tick(),
             Message::Deselect => {
                 self.menu = None;
                 self.selection = None;

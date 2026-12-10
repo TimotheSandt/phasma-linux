@@ -400,7 +400,7 @@ impl HomeApp {
         self.close_launcher()
     }
 
-    fn app_icon(&self, id: &str, size: u16) -> Element<'_, Message> {
+    pub(super) fn app_icon(&self, id: &str, size: u16) -> Element<'_, Message> {
         match self.tiles.get(id).and_then(|t| t.icon.as_deref()) {
             Some(p) if p.starts_with('/') => icon(icon::from_path(PathBuf::from(p))).size(size),
             Some(name) => icon::from_name(name).size(size).icon(),
