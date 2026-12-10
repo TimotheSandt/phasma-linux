@@ -333,6 +333,8 @@ impl HomeApp {
         if let Some(l) = &mut self.launcher {
             l.query = q;
             l.selected = 0;
+            // La réponse au dernier clic droit ne vaut plus pour la nouvelle liste.
+            l.notice = None;
         }
     }
 
@@ -340,6 +342,7 @@ impl HomeApp {
         if let Some(l) = &mut self.launcher {
             l.category = c;
             l.selected = 0;
+            l.notice = None;
         }
     }
 
@@ -595,7 +598,9 @@ impl HomeApp {
         } else if self.change(|h| h.add_app(page, app, None)) {
             format!("« {name} » ajoutée à l'accueil")
         } else {
-            self.error.clone().unwrap_or_default()
+            self.error
+                .clone()
+                .unwrap_or_else(|| format!("« {name} » n'a pas pu être ajoutée"))
         };
         if let Some(l) = self.launcher.as_mut() {
             l.notice = Some(notice);
