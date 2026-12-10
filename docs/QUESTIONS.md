@@ -58,3 +58,9 @@ Chaque lot = une PR vers `milestone/L7`. Accord de Timothe pour coder sans atten
 
 ## Q-09 — Touche du tableau de bord WD4 (2026-12-04, ouverte)
 Le rapport de DA met le tableau de bord sur Super + W. Dans COSMIC, Super + W montre déjà les espaces de travail. Codé comme le rapport : Super + W ouvre le tableau de bord (raccourci de l'utilisateur, qui passe devant celui du système), les espaces de travail restent accessibles par la barre. Autre choix possible : Super + D (libre dans COSMIC). À trancher par Timothe ; le changement tient en une ligne (`DASHBOARD_KEY`).
+
+## Q-10 — Base de la distribution, deuxième choix : Pop!_OS 26.04 et apt (2026-12-10, tranchée)
+Retours de Timothe sur l'ISO v0.6.0 (Fedora COSMIC Atomic) : enlever Flatpak. Il préfère apt avec Ubuntu, puis a confirmé « utilise Pop!_OS 26.04 » (base Ubuntu 26.04 LTS, COSMIC officiel). Remplace Q-01 à partir du jalon L10 : paquets `.deb` et méta-paquet `phasma-desktop`, dépôt apt signé publié par la CI, `unattended-upgrades` qui garde les modes auto / proposée / manuelle de `phasma-update`, ISO Pop!_OS remasterisée en CI sans Flatpak et testée dans une VM ; l'image bootc Fedora part ensuite. Perdu par rapport à Q-01 : le retour arrière atomique (Timeshift à voir plus tard).
+
+## Q-11 — Ouvrir une app de l'accueil : double clic (2026-12-10, choix par défaut)
+Retours de l'ISO : « on la sélectionne et on appuie sur Suppr, ou sinon on sélectionne et on glisse ». Un clic sélectionne donc l'app, comme sur un bureau, et le double clic ou Entrée l'ouvre (LNX-92). Avant, un seul clic l'ouvrait. Les apps des pages d'état s'ouvrent encore d'un clic. À confirmer, ou à rendre réglable.

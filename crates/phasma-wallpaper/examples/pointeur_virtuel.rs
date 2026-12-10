@@ -1,6 +1,6 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
-//! (taille donnée en arguments), `clic` (bouton gauche), `clic-droit`, `appui` puis `lache` (bouton tenu,
+//! (taille donnée en arguments), `clic` (bouton gauche), `double-clic`, `clic-droit`, `appui` puis `lache` (bouton tenu,
 //! pour glisser), `molette <crans>` (vers le bas si positif) ou `molette-h <crans>` (vers la
 //! droite si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
@@ -71,18 +71,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let line = line?;
         // BTN_LEFT et BTN_RIGHT (linux/input-event-codes.h).
         let click = match line.trim() {
-            "clic" => Some(0x110),
-            "clic-droit" => Some(0x111),
+            "clic" => Some((0x110, 1)),
+            "double-clic" => Some((0x110, 2)),
+            "clic-droit" => Some((0x111, 1)),
             _ => None,
         };
-        if let Some(button) = click {
-            for state in [
-                wl_pointer::ButtonState::Pressed,
-                wl_pointer::ButtonState::Released,
-            ] {
-                pointer.button(time(), button, state);
-                pointer.frame();
-                queue.roundtrip(&mut State)?;
+        if let Some((button, times)) = click {
+            for _ in 0..times {
+                for state in [
+                    wl_pointer::ButtonState::Pressed,
+                    wl_pointer::ButtonState::Released,
+                ] {
+                    pointer.button(time(), button, state);
+                    pointer.frame();
+                    queue.roundtrip(&mut State)?;
+                }
             }
             println!("{}", line.trim());
             continue;

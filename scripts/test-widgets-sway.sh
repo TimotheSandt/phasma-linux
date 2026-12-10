@@ -116,8 +116,10 @@ read -r libre _ _ < <(balle wd1-deplace)
 python3 -c "import sys; sys.exit(0 if $libre > 0.97 * $base else 1)" \
   || { echo "KO WD1 : la carte n'a pas suivi sa nouvelle place ($libre)"; exit 1; }
 echo "OK WD1 : carte à la place choisie, devant le fond même relancé"
-# Déplacement à la souris : « Modifier », puis la poignée du widget glissée au milieu.
-echo "700 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5
+# Déplacement à la souris : clic droit sur le fond, « Modifier l'accueil » (LNX-92), puis la
+# poignée du widget glissée au milieu.
+echo "640 400" >&3; sleep 0.3; echo "clic-droit" >&3; sleep 1; grim "$out/wd1-menu.png"
+echo "700 462" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5
 grim "$out/wd1-modifier.png"
 echo "100 50" >&3; sleep 0.3; echo "appui" >&3; sleep 0.3
 for p in "200 100" "350 170" "500 230" "600 270"; do echo "$p" >&3; sleep 0.2; done

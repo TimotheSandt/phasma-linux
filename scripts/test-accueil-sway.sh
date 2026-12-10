@@ -3,7 +3,7 @@
 # sur sway sans écran (backend headless, rendu logiciel) avec un pointeur virtuel.
 # Comme sous COSMIC, l'accueil couvre le bureau : le fond ne reçoit plus la souris lui-même, il
 # bouge seulement si l'accueil lui transmet le pointeur.
-# Paquets (Ubuntu) : sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3.
+# Paquets (Ubuntu) : sway grim wtype mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3.
 #
 # Usage : scripts/test-accueil-sway.sh <dossier-cible-cargo> <modèle.onnx> <dossier-de-sortie>
 set -euo pipefail
@@ -56,6 +56,8 @@ WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
 for _ in $(seq 50); do [ -S "$run/wayland-1" ] && break; sleep 0.2; done
 export WAYLAND_DISPLAY=wayland-1
 
+# Clavier virtuel présent dès le début (sway sans appareils : sinon pas de clavier dans la session).
+wtype -k F24 -s 600000 &
 mkfifo "$run/pointeur"
 "$target/examples/pointeur_virtuel" 1280 720 < "$run/pointeur" > "$out/pointeur.log" 2>&1 &
 exec 3> "$run/pointeur"
@@ -93,24 +95,25 @@ echo "1280 720" >&3; sleep 2; grim "$out/bas-droite.png"
 echo "640 360" >&3; sleep 2; grim "$out/retour.png"
 "$target/examples/verifier_capture" parallax "$out/centre.png" "$out/haut-gauche.png" "$out/bas-droite.png" "$out/retour.png"
 
-# 2. Un clic sur la première icône de la page 1 lance « Témoin a ».
-echo "82 118" >&3; sleep 0.5; echo "clic" >&3
+# 2. Un double clic sur la première icône de la page 1 lance « Témoin a » (un clic la
+# sélectionne seulement, LNX-92).
+echo "82 118" >&3; sleep 0.5; echo "double-clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-a" ] && break; sleep 0.25; done
 [ -f "$run/lance-a" ] || { echo "KO clic sur Témoin a sans effet"; cat "$out/accueil.log"; exit 1; }
 echo "OK clic : Témoin a lancé"
 
 # 3. Un cran de molette passe à la page 2 : la même place lance « Témoin b ».
 echo "640 500" >&3; echo "molette 1" >&3; sleep 1; grim "$out/page-2.png"
-echo "82 118" >&3; sleep 0.5; echo "clic" >&3
+echo "82 118" >&3; sleep 0.5; echo "double-clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-b" ] && break; sleep 0.25; done
 [ -f "$run/lance-b" ] || { echo "KO page 2 : Témoin b non lancé"; cat "$out/accueil.log"; exit 1; }
 [ ! -f "$run/lance-a.2" ] && echo "OK molette : page 2, Témoin b lancé"
 
 # 3 bis. Pages coupées (défaut depuis les retours de l'ISO) : la page d'accueil seule, la molette
 # ne change plus de page ; les autres pages restent dans le fichier.
-clic_lance() { # clic_lance <app> : un clic en (82, 118) doit lancer cette app, et seulement elle
+clic_lance() { # clic_lance <app> : un double clic en (82, 118) doit lancer cette app, et seulement elle
   rm -f "$run/lance-a" "$run/lance-b"
-  echo "82 118" >&3; sleep 0.5; echo "clic" >&3
+  echo "82 118" >&3; sleep 0.5; echo "double-clic" >&3
   for _ in $(seq 20); do [ -f "$run/lance-$1" ] && break; sleep 0.25; done
   [ -f "$run/lance-$1" ] || { echo "KO pages coupées : $1 non lancé"; cat "$out/accueil.log"; exit 1; }
 }
@@ -146,16 +149,24 @@ PY
 [ ! -f "$run/lance-b" ] || { echo "KO le clic droit a lancé l'app"; exit 1; }
 "$target/phasma-shell" launcher; sleep 1
 echo "OK lanceur : clic droit sur Témoin b, ajouté à la page 1 sans le lancer"
-# « Modifier », puis « › » sous Témoin a : il passe à la page 2.
-echo "679 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/modifier.png"
-echo "110 188" >&3; sleep 0.3; echo "clic" >&3; sleep 1
-python3 - "$pages_file" <<'PY' || { echo "KO déplacement à la souris"; cat "$pages_file"; exit 1; }
+# Édition directe (LNX-92). Un clic sélectionne Témoin a sans le lancer ; clic droit, « Vers la
+# page suivante » : il passe à la page 2.
+rm -f "$run/lance-a"
+echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5; grim "$out/selection.png"
+[ ! -f "$run/lance-a" ] || { echo "KO un simple clic a lancé l'app"; exit 1; }
+echo "OK sélection : un clic ne lance pas l'app"
+echo "clic-droit" >&3; sleep 1; grim "$out/menu-app.png"
+echo "140 214" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO déplacement par le menu"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert pages[0]["apps"] == ["temoin-b"], pages
 assert pages[1]["apps"] == ["temoin-b", "temoin-a"], pages
 PY
-echo "OK « Modifier » : Témoin a déplacé vers la page 2, enregistré"
+echo "OK clic droit : Témoin a déplacé vers la page 2 par son menu, enregistré"
+# Clic droit sur le fond, « Modifier l'accueil » : la barre des pages (plus de bouton « Modifier »).
+echo "640 400" >&3; sleep 0.3; echo "clic-droit" >&3; sleep 1; grim "$out/menu-fond.png"
+echo "700 462" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/modifier.png"
 
 # 6. « + Page » ajoute une page après la page courante, « Retirer la page » la retire.
 echo "561 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/page-ajoutee.png"
@@ -173,6 +184,15 @@ assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], p
 PY
 echo "OK « Retirer la page » : la page vide est retirée"
 echo "792 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1   # « Terminé »
+# Suppr retire l'app sélectionnée (le clavier va à l'accueil quand on le clique). Page montrée :
+# la 2, qui a pris la place de la page vide retirée.
+echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5; wtype -k Delete; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO Suppr"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-a"]], pages
+PY
+echo "OK Suppr : Témoin b sélectionné puis retiré de la page 2 (montrée après « Retirer la page »)"
 
 # 7. Screen State manuel qui remplace l'accueil : activé en ligne de commande, mis en pause d'un clic.
 printf '{"id":"jeu","name":"Soirée jeu","apps":["temoin-a"],"widgets":["meteo-test"]}\n' > "$run/jeu.json"
