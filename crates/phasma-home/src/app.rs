@@ -1434,7 +1434,16 @@ impl HomeApp {
             Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::Select(id, app) => {
                 self.menu = None;
-                self.selection = Some((id, app));
+                // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10) : le double
+                // clic en est le cas courant.
+                let again = self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|(s, a)| *s == id && *a == app);
+                self.selection = Some((id, app.clone()));
+                if again {
+                    return self.handle(Message::Launch(app));
+                }
             }
             Message::Deselect => {
                 self.menu = None;

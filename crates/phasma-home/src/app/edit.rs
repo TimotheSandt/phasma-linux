@@ -1,7 +1,8 @@
 //! Édition directe de l'accueil (LNX-92, retours de l'ISO du 2026-12-10) : un clic sélectionne
-//! une app, un double clic ou Entrée l'ouvre, Suppr la retire, Échap désélectionne ; le clic
-//! droit ouvre un menu (sur une app : ouvrir, retirer, changer de page ; sur le fond : ajouter
-//! des apps, modifier l'accueil, pages). Plus de bouton « Modifier » sur l'accueil.
+//! une app, un clic sur l'app déjà sélectionnée (donc un double clic) ou Entrée l'ouvre, Suppr la
+//! retire, Échap désélectionne ; le clic droit ouvre un menu (sur une app : ouvrir, retirer,
+//! changer de page ; sur le fond : ajouter des apps, modifier l'accueil, pages). Plus de bouton
+//! « Modifier » sur l'accueil.
 
 use cosmic::iced::keyboard::{self, key::Named};
 use cosmic::iced::{Alignment, Length, Point};
@@ -49,8 +50,8 @@ pub(super) fn edit_key(key: &keyboard::Key) -> Option<EditKey> {
 }
 
 impl HomeApp {
-    /// Une app de la page d'accueil : clic pour sélectionner, double clic pour ouvrir, clic droit
-    /// pour son menu.
+    /// Une app de la page d'accueil : clic pour sélectionner, clic sur l'app sélectionnée pour
+    /// l'ouvrir, clic droit pour son menu.
     pub(super) fn home_tile(&self, surface: SurfaceId, app: &str) -> Element<'_, Message> {
         let selected = self
             .selection
@@ -67,7 +68,6 @@ impl HomeApp {
             .class(cosmic::theme::Container::custom(move |_| style));
         widget::mouse_area(body)
             .on_press(Message::Select(surface, app.to_string()))
-            .on_double_click(Message::Launch(app.to_string()))
             .on_right_press(Message::OpenMenu(surface, Target::App(app.to_string())))
             .into()
     }
