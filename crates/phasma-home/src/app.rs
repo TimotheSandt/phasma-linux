@@ -67,8 +67,6 @@ enum Mode {
     Normal,
     /// Même page, avec les boutons pour retirer ou déplacer les apps, ajouter ou retirer des pages.
     Edit,
-    /// Toutes les apps installées : un clic ajoute l'app à la page courante.
-    Drawer,
 }
 
 struct Surface {
@@ -192,7 +190,6 @@ enum Message {
     /// Aller à une page de gauche (1 = la plus proche de l'accueil), 0 = pages d'accueil.
     GoLeft(SurfaceId, usize),
     SetMode(SurfaceId, Mode),
-    AddApp(SurfaceId, String),
     RemoveApp(SurfaceId, String),
     /// Déplace l'app vers la page suivante (`true`) ou précédente.
     MoveApp(SurfaceId, String, bool),
@@ -204,6 +201,8 @@ enum Message {
     LauncherQuery(String),
     LauncherSubmit,
     LauncherPick(launcher::Pick),
+    /// Clic droit sur une app du lanceur : l'ajouter à la page montrée (LNX-91).
+    LauncherAddHome(String),
     LauncherCategory(Option<phasma_core::launcher::Category>),
     LauncherKey(SurfaceId, launcher::Key),
     /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
@@ -692,50 +691,6 @@ impl HomeApp {
         }
         widget::column::with_children(rows).spacing(SPACING).into()
     }
-
-    /// Toutes les apps : un clic ajoute l'app à la page courante (déjà présente : grisée).
-    fn drawer(&self, id: SurfaceId, s: &Surface) -> Element<'_, Message> {
-        let mut all: Vec<&Tile> = self.tiles.values().collect();
-        all.sort_by_key(|t| (t.name.to_lowercase(), t.id.clone()));
-        let on_page: HashSet<&str> = self
-            .home
-            .pages
-            .get(s.page)
-            .map(|p| p.apps.iter().map(String::as_str).collect())
-            .unwrap_or_default();
-        let tiles = all
-            .into_iter()
-            .map(|t| {
-                let press =
-                    (!on_page.contains(t.id.as_str())).then(|| Message::AddApp(id, t.id.clone()));
-                self.tile(&t.id, press, None)
-            })
-            .collect();
-        let header = widget::row::with_children(vec![
-            text(format!("Ajouter à la page {}", s.page + 1))
-                .size(20)
-                .width(Length::Fill)
-                .into(),
-            button::suggested("Terminé")
-                .on_press(Message::SetMode(id, Mode::Normal))
-                .into(),
-        ])
-        .align_y(Alignment::Center);
-        let list = widget::scrollable(
-            container(self.grid(tiles, s.size.width - 2.0 * SPACING)).width(Length::Fill),
-        )
-        .height(Length::Fill);
-        container(widget::column::with_children(vec![header.into(), list.into()]).spacing(SPACING))
-            .padding([TOP, SPACING, 96.0, SPACING])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .class({
-                let mut style = look::panel_style(self.vlook(), 0.6);
-                style.border = Border::default();
-                cosmic::theme::Container::custom(move |_| style)
-            })
-            .into()
-    }
 }
 
 impl HomeApp {
@@ -1012,9 +967,6 @@ impl HomeApp {
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
         };
-        if s.mode == Mode::Drawer && s.left == 0 && self.replacing_state().is_none() {
-            return self.drawer(id, s);
-        }
         let left_pages = self.left_pages();
         // Page d'état montrée à la place des apps : page de gauche, ou état qui remplace l'accueil.
         let state_shown: Option<(&ScreenStateDef, LeftPage)> = if s.left > 0 {
@@ -1062,15 +1014,9 @@ impl HomeApp {
             })
             .collect();
         let grid = self.grid(tiles, s.size.width - widgets_width);
-        // « Apps » et « Modifier » agissent sur les pages d'accueil : cachés sur une page d'état.
+        // Les apps s'ajoutent depuis le lanceur (clic droit, LNX-91) ; « Modifier » agit sur les
+        // pages d'accueil : caché sur une page d'état.
         let mut bar: Vec<Element<'_, Message>> = Vec::new();
-        if state_shown.is_none() {
-            bar.push(
-                button::standard("Apps")
-                    .on_press(Message::SetMode(id, Mode::Drawer))
-                    .into(),
-            );
-        }
         let mut marks: Vec<Element<'_, Message>> = (1..=left_pages.len())
             .rev()
             .map(|k| {
@@ -1288,11 +1234,6 @@ impl HomeApp {
                     s.mode = mode;
                 }
             }
-            Message::AddApp(id, app) => {
-                if let Some(page) = self.page_of(id) {
-                    self.change(|h| h.add_app(page, &app, None));
-                }
-            }
             Message::RemoveApp(id, app) => {
                 if let Some(page) = self.page_of(id) {
                     self.change(|h| h.remove_app(page, &app));
@@ -1458,6 +1399,8 @@ impl HomeApp {
             Message::LauncherSubmit => return self.launcher_submit(),
             Message::LauncherPick(_) if self.launcher_leaving() => {}
             Message::LauncherPick(p) => return self.pick(p),
+            Message::LauncherAddHome(_) if self.launcher_leaving() => {}
+            Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::LauncherCategory(c) => self.launcher_category(c),
             Message::LauncherKey(window, k) => {
                 if self.launcher.as_ref().is_some_and(|l| l.surface == window) {
