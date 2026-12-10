@@ -9,6 +9,7 @@
 | L5 Screen States | Moteur d'états, déclencheurs (API, planning, manuel), transitions | Fait côté code (moteur porté d'Android avec les mêmes règles et le même JSON de déclencheur ; états installés en ligne de commande, évalués et affichés par l'accueil ; vérifié sous sway en CI ; pas d'éditeur graphique ni de fond par état : G-04) |
 | L6 ISO installable | ISO via bootc-image-builder, premier démarrage, doc d'installation | Fait côté code (ISO construite en CI, installateur interactif vérifié dans une VM ; installation complète et vrai PC à faire : G-16) |
 | L7 Refonte de la DA | Styles D1 à D5 et options du rapport (Q-06) au choix, style par Screen State, thème COSMIC, barre et dock, curseurs, lanceur, widgets, signaux des états, parallax des pages et des états, veille, démarrage, animations (lots LNX-70 à LNX-79, Q-08) | Fait côté code (lots LNX-70 à LNX-79, PR #40 à #49, sur `milestone/L7`, partie de `milestone/L6` ; vérifié sous sway en CI, rien encore vu sur un vrai COSMIC : G-17 à G-26 ; Q-09 ouverte) |
+| L8 Points de revue reportés | Corrections reportées des revues de L4 à L7 (G-14, G-21, G-25, G-26) : lanceur (LNX-80), veille et animations (LNX-81), cœur et mises à jour (LNX-82), CI (LNX-83) | En cours (depuis le 2026-12-10, sur `milestone/L8`, partie de `milestone/L7`) |
 
 « Fait côté code » : tout le contenu du jalon est écrit et testé (CI, sway sans écran), mais n'a pas encore été vérifié sur un vrai bureau COSMIC ; les fonctionnalités restent donc « Partiel » dans FEATURES tant que cette preuve manque.
 
