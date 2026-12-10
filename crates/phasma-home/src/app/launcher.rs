@@ -69,17 +69,33 @@ pub(super) fn requests(
     cosmic::iced::stream::channel(4, async move |mut out| {
         let (tx, mut rx) = cosmic::iced::futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
-            // Socket laissée par un accueil précédent : remplacée.
-            let _ = std::fs::remove_file(&path);
-            let sock = match UnixDatagram::bind(&path) {
+            // Socket laissée par un accueil arrêté : remplacée ; accueil vivant : gardée.
+            let sock = match phasma_core::launcher::claim_socket(&path) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("lanceur : socket {} : {e}", path.display());
                     return;
                 }
             };
+            // Réveil chaque seconde : le fil s'arrête avec l'abonnement et rend le socket.
+            let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
             let mut buf = [0u8; 64];
-            while let Ok(n) = sock.recv(&mut buf) {
+            loop {
+                let n = match sock.recv(&mut buf) {
+                    Ok(n) => n,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        ) =>
+                    {
+                        if tx.is_closed() {
+                            break;
+                        }
+                        continue;
+                    }
+                    Err(_) => break,
+                };
                 let msg = match &buf[..n] {
                     m if m == phasma_core::launcher::TOGGLE => Message::ToggleLauncher,
                     // Super + W, même socket (LNX-75).
@@ -92,6 +108,7 @@ pub(super) fn requests(
                     break;
                 }
             }
+            let _ = std::fs::remove_file(&path);
         });
         while let Some(msg) = rx.next().await {
             let _ = out.send(msg).await;
@@ -754,9 +771,7 @@ impl HomeApp {
 
 /// Nom affiché d'un fichier récent (dernier morceau, décodé).
 fn l_name(uri: &str) -> String {
-    search::recent_files(&format!("<bookmark href=\"{uri}\">"), 1)
-        .pop()
-        .map_or_else(|| uri.to_string(), |f| f.name)
+    search::file_name(uri).unwrap_or_else(|| uri.to_string())
 }
 
 fn chip<'a>(label: &'a str, on: bool, c: Option<Category>) -> Element<'a, Message> {
