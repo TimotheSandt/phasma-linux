@@ -699,12 +699,19 @@ fn home() -> Result<(), String> {
 
 /// Ouvre un fichier avec l'app par défaut (`xdg-open`), sans attendre.
 fn open_uri(uri: &str) -> Result<(), String> {
-    std::process::Command::new("xdg-open")
-        .arg(uri)
-        .stdin(std::process::Stdio::null())
-        .spawn()
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(uri);
+    spawn_reaped(cmd)
         .map(|_| ())
         .map_err(|e| format!("xdg-open : {e}"))
+}
+
+/// Lance `cmd` sans l'attendre ; un fil l'attend pour qu'il ne reste pas en zombie.
+fn spawn_reaped(
+    mut cmd: std::process::Command,
+) -> std::io::Result<std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>> {
+    let mut child = cmd.stdin(std::process::Stdio::null()).spawn()?;
+    Ok(std::thread::spawn(move || child.wait()))
 }
 
 /// Fichiers récents de l'utilisateur (`$XDG_DATA_HOME/recently-used.xbel`).
@@ -1332,6 +1339,14 @@ fn estimate(model: &Path, image: &image::RgbImage) -> Result<DepthMap, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spawned_opener_is_reaped() {
+        // Revue de #44 : `xdg-open` lancé sans `wait` restait en zombie tant que l'accueil tournait.
+        let waiter = spawn_reaped(std::process::Command::new("true")).unwrap();
+        assert!(waiter.join().unwrap().unwrap().success());
+        assert!(spawn_reaped(std::process::Command::new("/pas/de/programme")).is_err());
+    }
 
     #[test]
     fn depth_args() {
