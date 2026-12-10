@@ -29,7 +29,7 @@ for app in a b; do
   printf '[Desktop Entry]\nType=Application\nName=Témoin %s\nIcon=utilities-terminal\nExec=sh -c "echo %s >> %s/lance-%s"\n' \
     "$app" "$app" "$run" "$app" > "$XDG_DATA_HOME/applications/temoin-$app.desktop"
 done
-printf 'home = 0\n[[page]]\napps = ["temoin-a"]\n[[page]]\napps = ["temoin-b"]\n' \
+printf 'paged = true\nhome = 0\n[[page]]\napps = ["temoin-a"]\n[[page]]\napps = ["temoin-b"]\n' \
   > "$XDG_CONFIG_HOME/phasma/pages.toml"
 # Un état vert, en page à gauche ; « android » : une clé que l'éditeur ne connaît pas.
 cat > "$run/sport.json" <<'JSON'

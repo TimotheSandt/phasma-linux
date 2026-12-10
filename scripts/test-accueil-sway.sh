@@ -34,7 +34,7 @@ for app in a b; do
   printf '[Desktop Entry]\nType=Application\nName=Témoin %s\nIcon=utilities-terminal\nExec=sh -c "echo %s > %s/lance-%s"\n' \
     "$app" "$app" "$run" "$app" > "$XDG_DATA_HOME/applications/temoin-$app.desktop"
 done
-printf 'home = 0\n[[page]]\napps = ["temoin-a"]\n[[page]]\napps = ["temoin-b"]\n' \
+printf 'paged = true\nhome = 0\n[[page]]\napps = ["temoin-a"]\n[[page]]\napps = ["temoin-b"]\n' \
   > "$XDG_CONFIG_HOME/phasma/pages.toml"
 
 # Un widget dont l'API est un petit serveur HTTP local (réseau local : autorisé explicitement).
@@ -105,6 +105,23 @@ echo "82 118" >&3; sleep 0.5; echo "clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-b" ] && break; sleep 0.25; done
 [ -f "$run/lance-b" ] || { echo "KO page 2 : Témoin b non lancé"; cat "$out/accueil.log"; exit 1; }
 [ ! -f "$run/lance-a.2" ] && echo "OK molette : page 2, Témoin b lancé"
+
+# 3 bis. Pages coupées (défaut depuis les retours de l'ISO) : la page d'accueil seule, la molette
+# ne change plus de page ; les autres pages restent dans le fichier.
+clic_lance() { # clic_lance <app> : un clic en (82, 118) doit lancer cette app, et seulement elle
+  rm -f "$run/lance-a" "$run/lance-b"
+  echo "82 118" >&3; sleep 0.5; echo "clic" >&3
+  for _ in $(seq 20); do [ -f "$run/lance-$1" ] && break; sleep 0.25; done
+  [ -f "$run/lance-$1" ] || { echo "KO pages coupées : $1 non lancé"; cat "$out/accueil.log"; exit 1; }
+}
+"$target/phasma-shell" pages off > /dev/null; sleep 3
+clic_lance a
+echo "640 500" >&3; echo "molette 1" >&3; sleep 1
+clic_lance a
+[ ! -f "$run/lance-b" ] || { echo "KO pages coupées : la molette a changé de page"; exit 1; }
+grep -q "temoin-b" "$XDG_CONFIG_HOME/phasma/pages.toml" || { echo "KO pages coupées : page 2 perdue"; exit 1; }
+"$target/phasma-shell" pages on > /dev/null; sleep 3
+echo "OK pages coupées : page d'accueil seule, molette sans effet, page 2 gardée"
 
 # 4. « Afficher dans le dossier » (org.freedesktop.FileManager1) ouvre le dossier de l'élément.
 busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.FileManager1 /org/freedesktop/FileManager1 \

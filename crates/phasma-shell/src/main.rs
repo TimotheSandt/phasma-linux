@@ -63,6 +63,8 @@ const USAGE: &str = "Usage :
   phasma-shell pages
       Affiche les pages d'accueil et leurs apps (~/.config/phasma/pages.toml).
   phasma-shell pages add <page> <app> | remove <page> <app> | move <page> <app> <page-cible>
+  phasma-shell pages on | off
+      Plusieurs pages d'accueil, ou la page d'accueil seule (par défaut ; les autres sont gardées).
   phasma-shell pages new [après-page] | delete <page> | home <page>
   phasma-shell pages widget <page> <widget> | unwidget <page> <widget>
       Modifie les pages, numérotées à partir de 1 ; chaque page a ses propres apps et widgets.
@@ -1237,6 +1239,11 @@ fn pages(args: &[&str]) -> Result<(), String> {
                 .map_err(e)?;
             true
         }
+        ["on"] | ["off"] => {
+            // Plusieurs pages d'accueil, ou la page d'accueil seule (par défaut).
+            home.paged = args[0] == "on";
+            true
+        }
         ["new"] => {
             home.add_page(None).map_err(e)?;
             true
@@ -1296,6 +1303,9 @@ fn pages(args: &[&str]) -> Result<(), String> {
         println!("OK pages enregistrées : {}", file.display());
     }
     let installed: std::collections::HashSet<&str> = catalog.ids().collect();
+    if !home.paged {
+        println!("Pages coupées : seule la page d'accueil se montre (phasma-shell pages on).");
+    }
     for (i, page) in home.pages.iter().enumerate() {
         let star = if i == home.home { " (accueil)" } else { "" };
         let name = page

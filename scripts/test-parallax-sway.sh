@@ -25,7 +25,7 @@ export XDG_DATA_HOME=$run/data XDG_CONFIG_HOME=$run/config XDG_DATA_DIRS=$run/sy
 unset XCURSOR_THEME
 mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME/phasma"
 # Deux pages vides : seul le fond change d'une capture à l'autre.
-printf 'home = 0\n[[page]]\napps = []\n[[page]]\napps = []\n' > "$XDG_CONFIG_HOME/phasma/pages.toml"
+printf 'paged = true\nhome = 0\n[[page]]\napps = []\n[[page]]\napps = []\n' > "$XDG_CONFIG_HOME/phasma/pages.toml"
 cat > "$run/sport.json" <<'JSON'
 {"id": "sport", "name": "Sport", "displayMode": "OVERLAY_LEFT", "trigger": {"type": "manual"}}
 JSON

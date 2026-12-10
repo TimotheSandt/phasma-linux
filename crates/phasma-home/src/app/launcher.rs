@@ -254,7 +254,13 @@ impl HomeApp {
                 extra: vec!["screen state".into(), "état".into()],
                 boost: 50,
             }));
-            out.extend((0..self.home.pages.len()).map(|i| Entry {
+            // Pages coupées : rien à chercher parmi elles.
+            let pages = if self.home.paged {
+                self.home.pages.len()
+            } else {
+                0
+            };
+            out.extend((0..pages).map(|i| Entry {
                 key: Pick::Page(i),
                 name: format!("Page {}", i + 1),
                 extra: Vec::new(),

@@ -89,6 +89,10 @@ impl Page {
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Home {
+    /// Plusieurs pages d'accueil ? Coupé par défaut (retours de l'ISO, 2026-12-10) : seule la
+    /// page `home` se montre, les Screen States jouent le rôle des autres. Les autres pages
+    /// restent dans le fichier et reviennent si on remet l'option.
+    pub paged: bool,
     /// Page montrée à l'ouverture (index dans `pages`).
     pub home: usize,
     #[serde(rename = "page")]
@@ -98,6 +102,7 @@ pub struct Home {
 impl Default for Home {
     fn default() -> Self {
         Self {
+            paged: false,
             home: 0,
             pages: vec![Page::default()],
         }
@@ -108,8 +113,7 @@ impl Home {
     /// Nombre maximal de pages (le Android en accepte autant ; borne pour l'affichage des points).
     pub const MAX_PAGES: usize = 12;
 
-    /// Première installation : les favoris installés sur la page d'accueil, et une deuxième page
-    /// vide pour montrer qu'on peut en avoir plusieurs.
+    /// Première installation : les favoris installés sur une seule page (pages coupées).
     pub fn first_run<'a>(installed: impl IntoIterator<Item = &'a str>) -> Self {
         let installed: HashSet<&str> = installed.into_iter().collect();
         let mut apps: Vec<String> = Vec::new();
@@ -121,16 +125,14 @@ impl Home {
             }
         }
         Self {
+            paged: false,
             home: 0,
-            pages: vec![
-                Page {
-                    name: None,
-                    apps,
-                    widgets: Vec::new(),
-                    spots: Default::default(),
-                },
-                Page::default(),
-            ],
+            pages: vec![Page {
+                name: None,
+                apps,
+                widgets: Vec::new(),
+                spots: Default::default(),
+            }],
         }
     }
 
@@ -286,8 +288,31 @@ impl Home {
         })
     }
 
-    /// Page suivante ou précédente, sans boucler (comme l'accueil Android).
+    /// Nombre de pages montrées : toutes, ou la seule page d'accueil si les pages sont coupées.
+    pub fn shown_pages(&self) -> usize {
+        if self.paged { self.pages.len() } else { 1 }
+    }
+
+    /// Page du fichier montrée à la place `shown` (0 = la première montrée).
+    pub fn page_at(&self, shown: usize) -> usize {
+        if self.paged {
+            shown.min(self.pages.len().saturating_sub(1))
+        } else {
+            self.home
+        }
+    }
+
+    /// Place parmi les pages montrées de la page `page` du fichier.
+    pub fn shown_of(&self, page: usize) -> usize {
+        if self.paged { page } else { 0 }
+    }
+
+    /// Page suivante ou précédente, sans boucler (comme l'accueil Android) ; aucune si les
+    /// pages sont coupées.
     pub fn neighbour(&self, page: usize, forward: bool) -> usize {
+        if !self.paged {
+            return page;
+        }
         if forward {
             (page + 1).min(self.pages.len().saturating_sub(1))
         } else {
@@ -302,6 +327,7 @@ mod tests {
 
     fn home3() -> Home {
         Home {
+            paged: true,
             home: 1,
             pages: vec![
                 Page {
@@ -329,15 +355,39 @@ mod tests {
             "com.system76.CosmicTerm",
             "gimp",
         ]);
-        assert_eq!(h.pages.len(), 2);
+        // Retours de l'ISO (2026-12-10) : une seule page, les pages sont une option.
+        assert_eq!(h.pages.len(), 1);
+        assert!(!h.paged);
         assert_eq!(
             h.pages[0].apps,
             ["org.mozilla.firefox", "com.system76.CosmicTerm"]
         );
-        assert!(h.pages[1].apps.is_empty());
         // Seul « firefox » installé : il est pris.
         let h = Home::first_run(["firefox"]);
         assert_eq!(h.pages[0].apps, ["firefox"]);
+    }
+
+    #[test]
+    fn pages_are_an_option_off_by_default() {
+        // Un ancien fichier sans la clé : pages coupées, seule la page d'accueil se montre.
+        let h: Home =
+            serde_json::from_str(r#"{"home": 1, "page": [{"apps": ["a"]}, {"apps": ["b"]}]}"#)
+                .unwrap();
+        assert!(!h.paged);
+        assert_eq!(h.shown_pages(), 1);
+        assert_eq!(h.page_at(0), 1, "la page d'accueil, pas la première");
+        assert_eq!(h.page_at(5), 1);
+        assert_eq!(h.shown_of(1), 0);
+        assert_eq!(h.neighbour(1, true), 1, "pas de page voisine");
+        // Pages en marche : toutes, dans l'ordre ; les autres pages étaient gardées.
+        let mut h = h;
+        h.paged = true;
+        assert_eq!(h.shown_pages(), 2);
+        assert_eq!((h.page_at(0), h.page_at(1)), (0, 1));
+        assert_eq!(h.shown_of(1), 1);
+        assert_eq!(h.neighbour(0, true), 1);
+        let text = serde_json::to_string(&h).unwrap();
+        assert!(text.contains(r#""paged":true"#), "{text}");
     }
 
     #[test]
@@ -407,6 +457,7 @@ mod tests {
     #[test]
     fn hand_edited_files_are_repaired() {
         let h = Home {
+            paged: true,
             home: 5,
             pages: vec![Page {
                 name: None,
@@ -419,6 +470,7 @@ mod tests {
         assert_eq!(h.home, 0);
         assert_eq!(h.pages[0].apps, ["a", "b"]);
         let empty = Home {
+            paged: true,
             home: 0,
             pages: vec![],
         }
