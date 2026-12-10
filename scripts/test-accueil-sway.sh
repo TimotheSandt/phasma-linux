@@ -136,8 +136,11 @@ pages_file="$XDG_CONFIG_HOME/phasma/pages.toml"
 echo "640 500" >&3; echo "molette -1" >&3; sleep 1; grim "$out/accueil-barre.png"
 # LA1 : la grille de toutes les apps (LA2 ne montre que celles de la page sans recherche).
 "$target/phasma-shell" style set launcher LA1 > /dev/null; sleep 2
-"$target/phasma-shell" launcher; sleep 1.5; grim "$out/lanceur.png"
-echo "245 225" >&3; sleep 0.3; echo "clic-droit" >&3; sleep 1; grim "$out/lanceur-ajout.png"
+# Le lanceur s'ouvre en s'animant (lent sous sway en rendu logiciel) : 3 s, et le pointeur
+# bouge sur l'app avant le clic pour que la nouvelle surface le reçoive.
+"$target/phasma-shell" launcher; sleep 3; grim "$out/lanceur.png"
+echo "240 220" >&3; sleep 0.3; echo "245 225" >&3; sleep 0.3
+echo "clic-droit" >&3; sleep 1; grim "$out/lanceur-ajout.png"
 python3 - "$pages_file" <<'PY' || { echo "KO ajout depuis le lanceur"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
