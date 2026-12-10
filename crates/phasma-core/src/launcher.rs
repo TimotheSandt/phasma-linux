@@ -19,23 +19,63 @@ pub fn socket_path(runtime_dir: Option<&str>) -> Option<PathBuf> {
         .map(|d| PathBuf::from(d).join(SOCKET_NAME))
 }
 
+/// Socket de l'accueil pris par `claim_socket`. Rendu (fichier effacé) quand il est lâché, mais
+/// seulement si le fichier est toujours le sien : un successeur qui l'a déjà repris le garde.
+#[derive(Debug)]
+pub struct Claimed {
+    pub socket: UnixDatagram,
+    path: PathBuf,
+    inode: Option<u64>,
+}
+
+impl Drop for Claimed {
+    fn drop(&mut self) {
+        use std::os::unix::fs::MetadataExt;
+        let ours = std::fs::metadata(&self.path).ok().map(|m| m.ino()) == self.inode;
+        if ours && self.inode.is_some() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 /// Prend le socket de l'accueil. Un fichier laissé par un accueil arrêté est remplacé ; un
 /// accueil qui écoute encore le garde (erreur `AddrInUse`) : le dernier lancé ne vole plus les
 /// demandes du premier (revue de #44).
-pub fn claim_socket(path: &Path) -> io::Result<UnixDatagram> {
-    match UnixDatagram::bind(path) {
-        Ok(s) => return Ok(s),
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {}
+pub fn claim_socket(path: &Path) -> io::Result<Claimed> {
+    use std::os::unix::fs::MetadataExt;
+    let socket = match UnixDatagram::bind(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+            if UnixDatagram::unbound()?.connect(path).is_ok() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "un autre accueil écoute déjà",
+                ));
+            }
+            std::fs::remove_file(path)?;
+            UnixDatagram::bind(path)?
+        }
         Err(e) => return Err(e),
+    };
+    Ok(Claimed {
+        socket,
+        path: path.to_path_buf(),
+        inode: std::fs::metadata(path).ok().map(|m| m.ino()),
+    })
+}
+
+/// `claim_socket`, en attendant jusqu'à `wait` qu'un écouteur qui s'en va rende le socket : un
+/// abonnement relancé trouve parfois l'ancien fil pas encore réveillé (revue de #53).
+pub fn claim_socket_within(path: &Path, wait: std::time::Duration) -> io::Result<Claimed> {
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match claim_socket(path) {
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse && std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            other => return other,
+        }
     }
-    if UnixDatagram::unbound()?.connect(path).is_ok() {
-        return Err(io::Error::new(
-            io::ErrorKind::AddrInUse,
-            "un autre accueil écoute déjà",
-        ));
-    }
-    std::fs::remove_file(path)?;
-    UnixDatagram::bind(path)
 }
 
 /// Texte comparable : minuscules, sans accents courants, espaces simples.
@@ -397,17 +437,47 @@ mod tests {
         let first = claim_socket(&path).unwrap();
         // Revue de #44 : un second accueil ne vole plus le socket d'un accueil vivant.
         assert!(claim_socket(&path).is_err());
+        // Rendu : le fichier part avec lui.
         drop(first);
-        // Socket laissé par un accueil arrêté (le fichier reste) : remplacé.
+        assert!(!path.exists());
+        // Socket laissé par un accueil arrêté net (le fichier reste) : remplacé.
+        drop(UnixDatagram::bind(&path).unwrap());
         assert!(path.exists());
         let again = claim_socket(&path).unwrap();
-        std::os::unix::net::UnixDatagram::unbound()
+        UnixDatagram::unbound()
             .unwrap()
             .send_to(TOGGLE, &path)
             .unwrap();
         let mut buf = [0u8; 16];
-        let n = again.recv(&mut buf).unwrap();
+        let n = again.socket.recv(&mut buf).unwrap();
         assert_eq!(&buf[..n], TOGGLE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_restarted_listener_waits_for_the_old_one_and_keeps_its_socket() {
+        // Revue de #53 : l'abonnement relancé pendant que l'ancien fil dort encore.
+        let dir = temp_dir("relance");
+        let path = dir.join(SOCKET_NAME);
+        let old = claim_socket(&path).unwrap();
+        let leaving = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(old);
+        });
+        // Le nouveau attend que l'ancien rende le socket, au lieu d'abandonner.
+        let new = claim_socket_within(&path, std::time::Duration::from_secs(2)).unwrap();
+        leaving.join().unwrap();
+        // L'ancien, parti après, n'a pas effacé le socket du nouveau.
+        assert!(path.exists());
+        UnixDatagram::unbound()
+            .unwrap()
+            .send_to(TOGGLE, &path)
+            .unwrap();
+        let mut buf = [0u8; 16];
+        assert_eq!(new.socket.recv(&mut buf).unwrap(), TOGGLE.len());
+        // Un accueil qui ne part pas : refus au bout du délai.
+        assert!(claim_socket_within(&path, std::time::Duration::from_millis(200)).is_err());
+        drop(new);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

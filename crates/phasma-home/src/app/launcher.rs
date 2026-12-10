@@ -70,13 +70,16 @@ pub(super) fn requests(
         let (tx, mut rx) = cosmic::iced::futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
             // Socket laissée par un accueil arrêté : remplacée ; accueil vivant : gardée.
-            let sock = match phasma_core::launcher::claim_socket(&path) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("lanceur : socket {} : {e}", path.display());
-                    return;
-                }
-            };
+            // Un ancien fil du même accueil peut mettre jusqu'à 1 s à rendre le socket.
+            let claimed =
+                match phasma_core::launcher::claim_socket_within(&path, Duration::from_secs(3)) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("lanceur : socket {} : {e}", path.display());
+                        return;
+                    }
+                };
+            let sock = &claimed.socket;
             // Réveil chaque seconde : le fil s'arrête avec l'abonnement et rend le socket.
             let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
             let mut buf = [0u8; 64];
@@ -108,7 +111,7 @@ pub(super) fn requests(
                     break;
                 }
             }
-            let _ = std::fs::remove_file(&path);
+            // `claimed` lâché ici : le socket est rendu s'il est encore le nôtre.
         });
         while let Some(msg) = rx.next().await {
             let _ = out.send(msg).await;
