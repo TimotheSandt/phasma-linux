@@ -181,6 +181,11 @@ pub fn install_verified(partial: &Path, path: &Path, expected: &str) -> Result<(
             actual,
         });
     }
+    // Sur le disque avant le renommage : une coupure ne laisse pas un modèle vide sous son
+    // vrai nom (G-14).
+    std::fs::File::open(partial)
+        .and_then(|f| f.sync_all())
+        .map_err(io(partial))?;
     std::fs::rename(partial, path).map_err(|e| {
         let _ = std::fs::remove_file(partial);
         io(path)(e)
