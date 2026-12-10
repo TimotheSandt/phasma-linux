@@ -130,20 +130,24 @@ for _ in $(seq 20); do [ -f "$run/dossiers-ouverts" ] && break; sleep 0.25; done
 grep -qx "/home/t/Téléchargements" "$run/dossiers-ouverts" || { echo "KO FileManager1"; cat "$out/accueil.log"; exit 1; }
 echo "OK FileManager1 : dossier /home/t/Téléchargements ouvert"
 
-# 5. Modifier les pages à la souris. Page 1 : « Apps », puis un clic sur « Témoin b » l'y ajoute.
+# 5. Ajouter une app depuis le lanceur (LNX-91) : clic droit sur « Témoin b » dans la liste des
+# apps, elle s'ajoute à la page montrée (page 1). Plus de bouton « Apps » sur l'accueil.
 pages_file="$XDG_CONFIG_HOME/phasma/pages.toml"
-echo "640 500" >&3; echo "molette -1" >&3; sleep 1
-echo "550 607" >&3; sleep 0.3; echo "clic" >&3; sleep 2; grim "$out/apps.png"
-echo "226 170" >&3; sleep 0.3; echo "clic" >&3; sleep 1
-echo "1217 88" >&3; sleep 0.3; echo "clic" >&3; sleep 1
-python3 - "$pages_file" <<'PY' || { echo "KO ajout depuis « Apps »"; cat "$pages_file"; exit 1; }
+echo "640 500" >&3; echo "molette -1" >&3; sleep 1; grim "$out/accueil-barre.png"
+# LA1 : la grille de toutes les apps (LA2 ne montre que celles de la page sans recherche).
+"$target/phasma-shell" style set launcher LA1 > /dev/null; sleep 2
+"$target/phasma-shell" launcher; sleep 1.5; grim "$out/lanceur.png"
+echo "245 225" >&3; sleep 0.3; echo "clic-droit" >&3; sleep 1; grim "$out/lanceur-ajout.png"
+python3 - "$pages_file" <<'PY' || { echo "KO ajout depuis le lanceur"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert pages[0]["apps"] == ["temoin-a", "temoin-b"], pages
 PY
-echo "OK « Apps » : Témoin b ajouté à la page 1"
+[ ! -f "$run/lance-b" ] || { echo "KO le clic droit a lancé l'app"; exit 1; }
+"$target/phasma-shell" launcher; sleep 1
+echo "OK lanceur : clic droit sur Témoin b, ajouté à la page 1 sans le lancer"
 # « Modifier », puis « › » sous Témoin a : il passe à la page 2.
-echo "718 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/modifier.png"
+echo "679 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/modifier.png"
 echo "110 188" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO déplacement à la souris"; cat "$pages_file"; exit 1; }
 import sys, tomllib
@@ -154,21 +158,21 @@ PY
 echo "OK « Modifier » : Témoin a déplacé vers la page 2, enregistré"
 
 # 6. « + Page » ajoute une page après la page courante, « Retirer la page » la retire.
-echo "600 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/page-ajoutee.png"
+echo "561 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1; grim "$out/page-ajoutee.png"
 python3 - "$pages_file" <<'PY' || { echo "KO « + Page »"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert [p["apps"] for p in pages] == [["temoin-b"], [], ["temoin-b", "temoin-a"]], pages
 PY
 echo "OK « + Page » : page vide ajoutée en 2e position, enregistrée"
-echo "731 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1
+echo "692 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO « Retirer la page »"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
 PY
 echo "OK « Retirer la page » : la page vide est retirée"
-echo "831 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1   # « Terminé »
+echo "792 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1   # « Terminé »
 
 # 7. Screen State manuel qui remplace l'accueil : activé en ligne de commande, mis en pause d'un clic.
 printf '{"id":"jeu","name":"Soirée jeu","apps":["temoin-a"],"widgets":["meteo-test"]}\n' > "$run/jeu.json"

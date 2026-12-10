@@ -27,6 +27,8 @@ pub(super) struct Launcher {
     pub selected: usize,
     pub category: Option<Category>,
     pub recent: Vec<RecentFile>,
+    /// Réponse au dernier clic droit (« ajoutée à l'accueil », ou pourquoi non).
+    pub notice: Option<String>,
 }
 
 /// Ce qu'un résultat ouvre.
@@ -154,6 +156,7 @@ impl HomeApp {
             selected: 0,
             category: None,
             recent,
+            notice: None,
         });
         self.appear(surface, self.look.motion, self.dock_distance());
         let open = cosmic::task::message(cosmic::Action::Surface(
@@ -477,7 +480,7 @@ impl HomeApp {
         } else {
             container::Style::default()
         };
-        button::custom(
+        let item = button::custom(
             container(row)
                 .padding([6, 10])
                 .width(Length::Fill)
@@ -486,8 +489,8 @@ impl HomeApp {
         .class(cosmic::theme::Button::Icon)
         .padding(0)
         .width(Length::Fill)
-        .on_press(Message::LauncherPick(p.clone()))
-        .into()
+        .on_press(Message::LauncherPick(p.clone()));
+        self.addable(p, item.into())
     }
 
     fn search_field(&self, l: &Launcher, placeholder: &'static str) -> Element<'_, Message> {
@@ -534,8 +537,69 @@ impl HomeApp {
     /// Le lanceur lui-même : arrête les clics (sinon ils fermeraient le lanceur).
     /// Il porte aussi les carrés de MB4.
     fn shield<'a>(&self, l: &Launcher, content: Element<'a, Message>) -> Element<'a, Message> {
+        let content = match &l.notice {
+            Some(n) => {
+                let style = look::panel_style(self.vlook(), 0.96);
+                let note = container(text(n.clone()).size(14))
+                    .padding([8, 14])
+                    .class(cosmic::theme::Container::custom(move |_| style));
+                cosmic::iced::widget::stack([
+                    content,
+                    container(note)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::End)
+                        .padding(24)
+                        .into(),
+                ])
+                .into()
+            }
+            None => content,
+        };
         let content = self.squares_over(l.surface, content);
         widget::mouse_area(content).on_press(Message::Ignore).into()
+    }
+
+    /// Une app du lanceur, avec le clic droit qui l'ajoute à l'accueil (LNX-91).
+    fn addable<'a>(&self, p: &Pick, item: Element<'a, Message>) -> Element<'a, Message> {
+        match p {
+            Pick::App(id) => widget::mouse_area(item)
+                .on_right_press(Message::LauncherAddHome(id.clone()))
+                .into(),
+            _ => item,
+        }
+    }
+
+    /// Page montrée là où est la souris (sinon sur le premier écran) : là où va une app ajoutée.
+    fn target_page(&self) -> usize {
+        self.cursor
+            .and_then(|(id, _)| self.surfaces.get(&id).map(|s| s.page))
+            .unwrap_or_else(|| self.current_page())
+    }
+
+    /// Clic droit sur une app du lanceur : ajoutée à la fin de la page montrée.
+    pub(super) fn add_from_launcher(&mut self, app: &str) {
+        let page = self.target_page();
+        let name = self
+            .tiles
+            .get(app)
+            .map_or_else(|| app.to_string(), |t| t.name.clone());
+        let notice = if self
+            .home
+            .pages
+            .get(page)
+            .is_some_and(|p| p.apps.iter().any(|a| a == app))
+        {
+            format!("« {name} » est déjà sur l'accueil")
+        } else if self.change(|h| h.add_app(page, app, None)) {
+            format!("« {name} » ajoutée à l'accueil")
+        } else {
+            self.error.clone().unwrap_or_default()
+        };
+        if let Some(l) = self.launcher.as_mut() {
+            l.notice = Some(notice);
+        }
     }
 
     /// LA2 : palette au centre, la recherche d'abord.
@@ -584,6 +648,7 @@ impl HomeApp {
             .filter_map(|(i, p)| match p {
                 Pick::App(id) if self.tiles.contains_key(id) => {
                     let t = self.tile(id, Some(Message::LauncherPick(p.clone())), None);
+                    let t = self.addable(p, t);
                     Some(if i == l.selected {
                         let style = look::selected_style(self.vlook());
                         container(t)
@@ -648,12 +713,11 @@ impl HomeApp {
                 } else {
                     cosmic::theme::Text::Default
                 });
-            words = words.push(
-                button::custom(label)
-                    .class(cosmic::theme::Button::Icon)
-                    .padding([0, 4])
-                    .on_press(Message::LauncherPick(p.clone())),
-            );
+            let word = button::custom(label)
+                .class(cosmic::theme::Button::Icon)
+                .padding([0, 4])
+                .on_press(Message::LauncherPick(p.clone()));
+            words = words.push(self.addable(p, word.into()));
         }
         let now = chrono::Local::now();
         let date = short_date(&now);

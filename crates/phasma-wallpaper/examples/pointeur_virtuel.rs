@@ -1,6 +1,6 @@
 //! Outil de test : un pointeur virtuel (protocole `zwlr_virtual_pointer_v1`) qui reste branché et
 //! se déplace selon les lignes lues sur l'entrée standard : `x y` en pixels de l'écran
-//! (taille donnée en arguments), `clic` (bouton gauche), `appui` puis `lache` (bouton tenu,
+//! (taille donnée en arguments), `clic` (bouton gauche), `clic-droit`, `appui` puis `lache` (bouton tenu,
 //! pour glisser), `molette <crans>` (vers le bas si positif) ou `molette-h <crans>` (vers la
 //! droite si positif). Sert à tester le fond sans souris réelle, par exemple sous sway
 //! sans écran :
@@ -69,17 +69,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     for line in std::io::stdin().lock().lines() {
         let line = line?;
-        if line.trim() == "clic" {
-            // BTN_LEFT (linux/input-event-codes.h).
+        // BTN_LEFT et BTN_RIGHT (linux/input-event-codes.h).
+        let click = match line.trim() {
+            "clic" => Some(0x110),
+            "clic-droit" => Some(0x111),
+            _ => None,
+        };
+        if let Some(button) = click {
             for state in [
                 wl_pointer::ButtonState::Pressed,
                 wl_pointer::ButtonState::Released,
             ] {
-                pointer.button(time(), 0x110, state);
+                pointer.button(time(), button, state);
                 pointer.frame();
                 queue.roundtrip(&mut State)?;
             }
-            println!("clic");
+            println!("{}", line.trim());
             continue;
         }
         // Bouton gauche tenu puis lâché : glisser (déplacement des widgets libres, LNX-75).
