@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn round_trip_and_readable_format() {
         let home = Home {
+            paged: true,
             home: 1,
             pages: vec![
                 Page {

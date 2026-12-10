@@ -242,7 +242,7 @@ impl HomeApp {
         let pages = if self.replacing_state().is_some() {
             1
         } else {
-            self.home.pages.len()
+            self.home.shown_pages()
         };
         let spaces = self.look.parallax == Parallax::Spaces;
         let still = self.look.motion == phasma_core::style::Motion::Sober;
@@ -251,7 +251,8 @@ impl HomeApp {
             let view = if still {
                 (0.0, 0.0)
             } else {
-                model::view_fraction(s.left, s.page, left_count, pages, spaces)
+                let shown = self.home.shown_of(s.page);
+                model::view_fraction(s.left, shown, left_count, pages, spaces)
             };
             if s.view_sent != Some(view) {
                 s.view_sent = Some(view);
@@ -656,15 +657,17 @@ impl HomeApp {
                     .on_press(msg)
                     .into()
             };
-            parts.push(
-                widget::row::with_children(vec![
+            // Déplacer vers la page voisine : seulement avec plusieurs pages.
+            let row = if self.home.paged {
+                vec![
                     small("‹", Message::MoveApp(sid, id.to_string(), false)),
                     small("✕", Message::RemoveApp(sid, id.to_string())),
                     small("›", Message::MoveApp(sid, id.to_string(), true)),
-                ])
-                .spacing(4)
-                .into(),
-            );
+                ]
+            } else {
+                vec![small("✕", Message::RemoveApp(sid, id.to_string()))]
+            };
+            parts.push(widget::row::with_children(row).spacing(4).into());
         }
         button::custom(
             widget::column::with_children(parts)
@@ -1080,9 +1083,10 @@ impl HomeApp {
             })
             .collect();
         let replaced = self.replacing_state().is_some();
-        let home_pages = if replaced { 1 } else { self.home.pages.len() };
+        let home_pages = if replaced { 1 } else { self.home.shown_pages() };
+        let shown = self.home.shown_of(s.page);
         marks.extend((0..home_pages).map(|i| {
-            let mark = if s.left == 0 && (replaced || i == s.page) {
+            let mark = if s.left == 0 && (replaced || i == shown) {
                 "●"
             } else {
                 "○"
@@ -1090,12 +1094,14 @@ impl HomeApp {
             button::custom(text(mark).size(18))
                 .class(cosmic::theme::Button::Icon)
                 .padding([4, 8])
-                .on_press(Message::GoTo(id, i))
+                .on_press(Message::GoTo(id, self.home.page_at(i)))
                 .into()
         }));
-        let dots = widget::row::with_children(marks).spacing(4);
-        bar.push(dots.into());
-        if edit {
+        // Une seule page en tout (pages coupées, aucun état) : pas de point.
+        if marks.len() > 1 {
+            bar.push(widget::row::with_children(marks).spacing(4).into());
+        }
+        if edit && self.home.paged {
             bar.push(
                 button::standard("+ Page")
                     .on_press(Message::AddPage(id))
@@ -1106,6 +1112,8 @@ impl HomeApp {
                     .on_press(Message::RemovePage(id))
                     .into(),
             );
+        }
+        if edit {
             bar.push(
                 button::suggested("Terminé")
                     .on_press(Message::SetMode(id, Mode::Normal))
@@ -1325,6 +1333,7 @@ impl HomeApp {
             Message::GoTo(id, page) => {
                 if let Some(s) = self.surfaces.get_mut(&id)
                     && page < self.home.pages.len()
+                    && (self.home.paged || page == self.home.home)
                 {
                     s.page = page;
                     s.left = 0;
@@ -1337,7 +1346,7 @@ impl HomeApp {
                 let pages = if self.replacing_state().is_some() {
                     1
                 } else {
-                    self.home.pages.len()
+                    self.home.shown_pages()
                 };
                 let spaces = self.look.parallax == Parallax::Spaces;
                 let (axis, lines) = if y.abs() >= x.abs() {
@@ -1348,13 +1357,16 @@ impl HomeApp {
                 if let Some(s) = self.surfaces.get_mut(&id)
                     && let Some(forward) = s.pager.scroll(lines, now)
                 {
-                    (s.left, s.page) = if spaces {
-                        model::spaces_position(s.left, s.page, axis, forward, left_count, pages)
+                    let shown = self.home.shown_of(s.page);
+                    let (left, shown) = if spaces {
+                        model::spaces_position(s.left, shown, axis, forward, left_count, pages)
                     } else {
                         // PX1 : une seule file, de la plus lointaine page d'état à la dernière
                         // page de l'accueil ; les deux sens de la molette la parcourent.
-                        model::scroll_position(s.left, s.page, forward, left_count, pages)
+                        model::scroll_position(s.left, shown, forward, left_count, pages)
                     };
+                    s.left = left;
+                    s.page = self.home.page_at(shown);
                     self.error = None;
                 }
             }
@@ -1397,7 +1409,12 @@ impl HomeApp {
                     self.home = home;
                     let last = self.home.pages.len().saturating_sub(1);
                     for s in self.surfaces.values_mut() {
-                        s.page = s.page.min(last);
+                        // Pages coupées : la page d'accueil seule.
+                        s.page = if self.home.paged {
+                            s.page.min(last)
+                        } else {
+                            self.home.home
+                        };
                     }
                 }
                 if let Some(states) = (self.reload_states)() {
