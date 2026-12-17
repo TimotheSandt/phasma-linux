@@ -51,7 +51,8 @@ impl Operator {
 
 /// Lecture d'un nombre alignée sur `String.toDoubleOrNull()` (voir l'en-tête du module).
 fn kotlin_to_double(s: &str) -> Option<f64> {
-    let t = s.trim();
+    // Comme `String.trim()` de Java : seulement les caractères jusqu'à U+0020.
+    let t = s.trim_matches(|c| c <= ' ');
     let unsigned = t.strip_prefix(['+', '-']).unwrap_or(t);
     let special = unsigned.to_ascii_lowercase();
     if matches!(special.as_str(), "inf" | "infinity" | "nan")
@@ -74,7 +75,16 @@ pub fn evaluate_value(operator: &str, actual: Option<&str>, expected: &str) -> b
 
 #[cfg(test)]
 mod tests {
-    use super::{evaluate_condition as ev, evaluate_value};
+    use super::{evaluate_condition as ev, evaluate_value, kotlin_to_double};
+
+    #[test]
+    fn numbers_are_trimmed_like_java() {
+        // `String.trim()` de Java n'enlève que les caractères jusqu'à U+0020 (G-14).
+        assert_eq!(kotlin_to_double(" \t5\n"), Some(5.0));
+        assert_eq!(kotlin_to_double("\u{1f}5"), Some(5.0));
+        assert_eq!(kotlin_to_double("\u{a0}5"), None, "espace insécable gardé");
+        assert_eq!(kotlin_to_double("5\u{2003}"), None, "cadratin gardé");
+    }
 
     // Mêmes cas que `TriggerConditionsTest` d'Android.
     #[test]

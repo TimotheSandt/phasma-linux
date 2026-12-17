@@ -90,8 +90,8 @@ pub fn is_valid(path: &Path, expected: &str) -> bool {
 }
 
 /// Vrai si le modèle du système est présent et a la bonne taille. Son empreinte n'est pas
-/// recalculée à chaque session : `/usr` est en lecture seule et vérifié par l'image (bootc),
-/// et le fichier y a été contrôlé au SHA-256 pendant la construction.
+/// recalculée à chaque session : il vient du paquet `phasma-model` (dpkg en garde l'empreinte),
+/// et le fichier a été contrôlé au SHA-256 pendant la construction du paquet.
 pub fn is_system_model(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == MODEL_BYTES)
 }
@@ -181,6 +181,11 @@ pub fn install_verified(partial: &Path, path: &Path, expected: &str) -> Result<(
             actual,
         });
     }
+    // Sur le disque avant le renommage : une coupure ne laisse pas un modèle vide sous son
+    // vrai nom (G-14).
+    std::fs::File::open(partial)
+        .and_then(|f| f.sync_all())
+        .map_err(io(partial))?;
     std::fs::rename(partial, path).map_err(|e| {
         let _ = std::fs::remove_file(partial);
         io(path)(e)

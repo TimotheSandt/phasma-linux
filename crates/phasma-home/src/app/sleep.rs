@@ -22,7 +22,7 @@ pub(super) struct SleepScreen {
     surfaces: Vec<SurfaceId>,
     opened: Instant,
     contours: Option<widget::image::Handle>,
-    first_pointer: Option<Point>,
+    pointer: phasma_core::sleep::WakeWatch<Option<SurfaceId>>,
 }
 
 /// Contours déjà teintés : relus seulement si le fichier ou la couleur change.
@@ -88,7 +88,7 @@ impl HomeApp {
             surfaces: ids,
             opened: Instant::now(),
             contours,
-            first_pointer: None,
+            pointer: Default::default(),
         });
         cosmic::app::Task::batch(tasks)
     }
@@ -158,19 +158,19 @@ impl HomeApp {
 
     /// La souris bouge sur la veille : elle la referme si elle s'est assez éloignée de là où
     /// elle a été vue d'abord.
-    pub(super) fn sleep_pointer(&mut self, at: Point) -> cosmic::app::Task<Message> {
-        let Some(s) = self.sleep.as_mut() else {
-            return cosmic::app::Task::none();
-        };
-        match s.first_pointer {
-            None => {
-                s.first_pointer = Some(at);
-                cosmic::app::Task::none()
-            }
-            Some(p) if phasma_core::sleep::moved_enough((p.x, p.y), (at.x, at.y)) => {
-                self.close_sleep(true)
-            }
-            Some(_) => cosmic::app::Task::none(),
+    pub(super) fn sleep_pointer(
+        &mut self,
+        surface: Option<SurfaceId>,
+        at: Point,
+    ) -> cosmic::app::Task<Message> {
+        let woke = self
+            .sleep
+            .as_mut()
+            .is_some_and(|s| s.pointer.moved(surface, (at.x, at.y)));
+        if woke {
+            self.close_sleep(true)
+        } else {
+            cosmic::app::Task::none()
         }
     }
 
@@ -247,9 +247,11 @@ impl HomeApp {
                     ..Default::default()
                 }
             }));
+        // Chaque écran a son repère : la place de la souris est rapportée à sa surface.
+        let surface = self.viewing.get();
         widget::mouse_area(screen)
             .on_press(Message::WakeUp)
-            .on_move(Message::SleepPointer)
+            .on_move(move |at| Message::SleepPointer(surface, at))
             .into()
     }
 }

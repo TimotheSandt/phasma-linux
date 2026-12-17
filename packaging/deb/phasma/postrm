@@ -1,0 +1,16 @@
+#!/bin/sh
+# Rend le bureau d'origine de COSMIC.
+set -e
+case "$1" in
+    remove|abort-install|disappear)
+        dpkg-divert --package phasma --remove --rename \
+            --divert /usr/bin/cosmic-files-applet.cosmic /usr/bin/cosmic-files-applet
+        rm -f /usr/share/plymouth/themes/phasma/couche-*.png
+        if [ "$1" = remove ] && command -v update-initramfs > /dev/null; then
+            update-initramfs -u || true
+        fi
+        ;;
+    purge)
+        rm -rf /usr/share/plymouth/themes/phasma
+        ;;
+esac

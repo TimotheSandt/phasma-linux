@@ -7,14 +7,15 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use phasma_update::{
-    ETC_CONFIG, MARKER, Mode, Step, VENDOR_CONFIG, apply_plan, available_update, scheduled_plan,
+    ETC_CONFIG, MARKER, Mode, REBOOT_REQUIRED, SIMULATE, Step, VENDOR_CONFIG, apply_plan,
+    pending_upgrades, scheduled_plan,
 };
 
 const USAGE: &str = "Usage : phasma-update [--dry-run] <commande>
   status                 affiche le mode de mise à jour
   set-mode <mode>        auto | prompt (proposée) | manual   (root)
   scheduled              ce que fait le minuteur selon le mode   (root)
-  apply                  télécharge et prépare la mise à jour maintenant   (root)
+  apply                  installe les mises à jour maintenant   (root)
   notify                 affiche la notification « mise à jour disponible » (session utilisateur)";
 
 fn main() -> ExitCode {
@@ -36,7 +37,7 @@ fn main() -> ExitCode {
         .as_slice()
     {
         ["status"] => {
-            println!("mode = {}\nflatpak = {}", cfg.mode.as_str(), cfg.flatpak);
+            println!("mode = {}", cfg.mode.as_str());
             ExitCode::SUCCESS
         }
         ["set-mode", mode] => match Mode::parse(mode) {
@@ -46,8 +47,9 @@ fn main() -> ExitCode {
                     print!("{}", new.to_toml());
                     return ExitCode::SUCCESS;
                 }
-                let write = std::fs::create_dir_all("/etc/phasma")
-                    .and_then(|()| std::fs::write(ETC_CONFIG, new.to_toml()));
+                let write = std::fs::create_dir_all("/etc/phasma").and_then(|()| {
+                    phasma_update::write_atomic(Path::new(ETC_CONFIG), &new.to_toml())
+                });
                 match write {
                     Ok(()) => {
                         println!("mode de mise à jour : {}", mode.as_str());
@@ -77,11 +79,14 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        ["apply"] => match runner.run_all(&apply_plan(&cfg)) {
+        ["apply"] => match runner.run_all(&apply_plan()) {
             Ok(()) if dry_run => ExitCode::SUCCESS,
             Ok(()) => {
                 let _ = std::fs::remove_file(MARKER);
-                println!("mise à jour prête : elle s'appliquera au prochain redémarrage");
+                println!("mises à jour installées");
+                if Path::new(REBOOT_REQUIRED).exists() {
+                    println!("redémarrer pour finir (noyau ou bibliothèques de base mis à jour)");
+                }
                 ExitCode::SUCCESS
             }
             Err(e) => fail(&e),
@@ -99,62 +104,75 @@ struct Runner {
 }
 
 impl Runner {
+    /// Lance toutes les étapes, même après un échec, et réunit les erreurs.
     fn run_all(&self, steps: &[Step]) -> Result<(), String> {
-        for step in steps {
-            let (program, args) = step.command();
+        phasma_update::run_steps(steps, |program, args| {
             if self.dry_run {
-                println!("{program} {}", args.join(" "));
-                continue;
+                println!(
+                    "{}",
+                    [program]
+                        .iter()
+                        .chain(args)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                return Ok(());
             }
             let status = Command::new(program)
                 .args(args.iter())
                 .status()
                 .map_err(|e| format!("{program} : {e}"))?;
-            if !status.success() {
-                return Err(format!("{program} {} a échoué ({status})", args.join(" ")));
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("{program} {} a échoué ({status})", args.join(" ")))
             }
-        }
-        Ok(())
+        })
     }
 
-    /// Mode `prompt` : crée ou retire le marqueur selon ce que `bootc upgrade --check` a trouvé.
+    /// Mode `prompt` : crée ou retire le marqueur selon ce que la simulation d'apt a trouvé.
     fn refresh_marker(&self) -> ExitCode {
+        let (program, args) = SIMULATE;
         if self.dry_run {
-            println!("bootc status --format=json  # puis marqueur {MARKER}");
+            println!("{program} {}  # puis marqueur {MARKER}", args.join(" "));
             return ExitCode::SUCCESS;
         }
-        let out = match Command::new("bootc")
-            .args(["status", "--format=json"])
-            .output()
-        {
+        let out = match Command::new(program).args(args).env("LC_ALL", "C").output() {
             Ok(o) if o.status.success() => o,
-            Ok(o) => return fail(&format!("bootc status a échoué ({})", o.status)),
-            Err(e) => return fail(&format!("bootc : {e}")),
-        };
-        match available_update(&String::from_utf8_lossy(&out.stdout)) {
-            Ok(Some(digest)) => {
-                // Réécrit seulement pour une nouvelle image : chaque écriture déclenche le
-                // `.path` de notification, et « Plus tard » doit tenir jusqu'à l'image suivante.
-                if std::fs::read_to_string(MARKER).is_ok_and(|d| d == digest) {
-                    println!("mise à jour disponible (déjà signalée) : {digest}");
-                    return ExitCode::SUCCESS;
-                }
-                let res = std::fs::create_dir_all("/run/phasma")
-                    .and_then(|()| std::fs::write(MARKER, &digest));
-                match res {
-                    Ok(()) => {
-                        println!("mise à jour disponible : {digest}");
-                        ExitCode::SUCCESS
-                    }
-                    Err(e) => fail(&format!("{MARKER} : {e}")),
-                }
+            Ok(o) => {
+                return fail(&format!(
+                    "{program} {} a échoué ({})",
+                    args.join(" "),
+                    o.status
+                ));
             }
-            Ok(None) => {
-                let _ = std::fs::remove_file(MARKER);
-                println!("système à jour");
+            Err(e) => return fail(&format!("{program} : {e}")),
+        };
+        let pending = pending_upgrades(&String::from_utf8_lossy(&out.stdout));
+        if pending.is_empty() {
+            let _ = std::fs::remove_file(MARKER);
+            println!("système à jour");
+            return ExitCode::SUCCESS;
+        }
+        let list = pending.join("\n") + "\n";
+        // Réécrit seulement pour une nouvelle liste : chaque écriture déclenche le `.path` de
+        // notification, et « Plus tard » doit tenir jusqu'aux mises à jour suivantes.
+        if std::fs::read_to_string(MARKER).is_ok_and(|d| d == list) {
+            println!(
+                "{} mise(s) à jour disponible(s) (déjà signalées)",
+                pending.len()
+            );
+            return ExitCode::SUCCESS;
+        }
+        let res =
+            std::fs::create_dir_all("/run/phasma").and_then(|()| std::fs::write(MARKER, &list));
+        match res {
+            Ok(()) => {
+                println!("{} mise(s) à jour disponible(s) :\n{list}", pending.len());
                 ExitCode::SUCCESS
             }
-            Err(e) => fail(&e.to_string()),
+            Err(e) => fail(&format!("{MARKER} : {e}")),
         }
     }
 }
@@ -168,7 +186,7 @@ fn notify(dry_run: bool) -> ExitCode {
         "--action=apply=Mettre à jour",
         "--action=later=Plus tard",
         "Mise à jour disponible",
-        "Une mise à jour du système PHASMA est prête à être téléchargée.",
+        "Des mises à jour du système PHASMA sont prêtes à être installées.",
     ];
     if dry_run {
         println!("notify-send {}", args.join(" "));
@@ -185,11 +203,13 @@ fn notify(dry_run: bool) -> ExitCode {
         .args(["/usr/bin/phasma-update", "apply"])
         .status()
         .is_ok_and(|s| s.success());
-    let (title, body) = if ok {
+    let (title, body) = if ok && Path::new(REBOOT_REQUIRED).exists() {
         (
-            "Mise à jour prête",
-            "Elle s'appliquera au prochain redémarrage.",
+            "Mises à jour installées",
+            "Redémarrez pour finir (noyau ou bibliothèques de base mis à jour).",
         )
+    } else if ok {
+        ("Mises à jour installées", "Le système est à jour.")
     } else {
         (
             "Mise à jour échouée",
