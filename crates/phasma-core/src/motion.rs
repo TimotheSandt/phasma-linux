@@ -121,6 +121,15 @@ fn opening(motion: Motion, t: f32, rise_from: f32) -> Frame {
     }
 }
 
+/// Fermeture demandée après `opened_ms` d'ouverture : temps de fermeture déjà « écoulé » pour
+/// que la fermeture reparte de l'image atteinte (même courbe à l'envers, en plus court).
+pub fn close_head_start_ms(motion: Motion, opened_ms: f32) -> f32 {
+    let open = duration_ms(motion, false) as f32;
+    let close = duration_ms(motion, true) as f32;
+    let done = (opened_ms / open).clamp(0.0, 1.0);
+    (1.0 - done) * close
+}
+
 /// Image d'une surface `elapsed_ms` après le début de son ouverture (`closing` : de sa
 /// fermeture, la même courbe à l'envers). `rise_from` : distance entre la surface et le dock.
 pub fn frame(motion: Motion, elapsed_ms: f32, closing: bool, rise_from: f32) -> Frame {
@@ -190,6 +199,27 @@ mod tests {
         Motion::Matrix,
         Motion::Sober,
     ];
+
+    #[test]
+    fn closing_mid_opening_resumes_from_the_same_frame() {
+        // Revue de #49 : la reprise d'une fermeture en pleine ouverture n'avait pas de test.
+        for m in ALL {
+            let open = duration_ms(m, false) as f32;
+            for done in [0.25_f32, 0.5, 0.75] {
+                let opened = open * done;
+                let at = frame(m, opened, false, 300.0);
+                let back = frame(m, close_head_start_ms(m, opened), true, 300.0);
+                assert!(
+                    (at.opacity - back.opacity).abs() < 0.02,
+                    "{m:?} {done} opacité"
+                );
+                assert!((at.dy - back.dy).abs() < 1.0, "{m:?} {done} décalage");
+            }
+            // Fermée avant d'avoir paru : déjà finie ; tout à fait ouverte : fermeture entière.
+            assert_eq!(close_head_start_ms(m, 0.0), duration_ms(m, true) as f32);
+            assert_eq!(close_head_start_ms(m, open * 2.0), 0.0);
+        }
+    }
 
     #[test]
     fn every_motion_ends_at_rest_and_starts_hidden_or_away() {
