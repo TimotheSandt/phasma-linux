@@ -79,3 +79,11 @@ apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(readlink -f /etc/alternatives/default.plymouth)" != /usr/share/plymouth/themes/phasma/phasma.plymouth ] \
   || ko "thème de démarrage resté"
 echo "OK désinstallation : bureau de COSMIC rendu, minuteur et thème retirés"
+
+# phasma-sans-flatpak (LNX-102) : tient lieu de flatpak pour qui en dépend et le retire.
+if ls "$debs"/phasma-sans-flatpak_*_all.deb > /dev/null 2>&1; then
+  apt-get install -y -q --no-install-recommends flatpak > /dev/null 2>&1 || ko "installation de flatpak"
+  apt-get install -y -q "$debs"/phasma-sans-flatpak_*_all.deb > /dev/null 2>&1 || ko "phasma-sans-flatpak"
+  [ "$(dpkg-query -W --showformat='${db:Status-Status}' flatpak 2> /dev/null)" != installed ] || ko "flatpak resté"
+  echo "OK phasma-sans-flatpak : Flatpak retiré"
+fi

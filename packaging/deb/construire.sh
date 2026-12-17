@@ -52,6 +52,28 @@ Description: modèle de profondeur MiDaS v2.1 small pour PHASMA
 CTRL
 dpkg-deb --root-owner-group -Zxz --build "$m" "$out/phasma-model_${model_version}_all.deb"
 
+# --- phasma-sans-flatpak ---
+# Pop!_OS 26.04 : pop-desktop (paquet essentiel) dépend de flatpak. Ce paquet vide en tient lieu
+# (Provides) et l'écarte (Conflicts) : l'ISO PHASMA n'a pas Flatpak (retours de l'ISO du
+# 2026-12-10), sans retirer pop-desktop ni ce qu'il installe.
+f=$work/sans-flatpak
+mkdir -p "$f/DEBIAN" "$f/usr/share/doc/phasma-sans-flatpak"
+printf 'PHASMA : Flatpak retiré de la distribution.\n' > "$f/usr/share/doc/phasma-sans-flatpak/README"
+cat > "$f/DEBIAN/control" <<CTRL
+Package: phasma-sans-flatpak
+Version: 1
+Architecture: all
+Maintainer: PHASMA <noreply@phasma.invalid>
+Section: admin
+Priority: optional
+Provides: flatpak
+Conflicts: flatpak
+Replaces: flatpak
+Description: PHASMA sans Flatpak
+ Tient lieu de flatpak pour les paquets qui en dépendent (pop-desktop) et le retire.
+CTRL
+dpkg-deb --root-owner-group -Zxz --build "$f" "$out/phasma-sans-flatpak_1_all.deb"
+
 # --- phasma ---
 p=$work/phasma
 mkdir -p "$p/DEBIAN" "$p/usr/bin" "$p/usr/share/fonts/phasma" "$p/usr/share/doc/phasma"

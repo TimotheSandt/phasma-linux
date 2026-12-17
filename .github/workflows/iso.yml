@@ -1,43 +1,37 @@
 name: ISO d'installation
 
-# ISO Anaconda (LNX-50) construite par bootc-image-builder à partir de l'image publiée sur GHCR.
-# L'installation est interactive (disque, utilisateur, langue choisis dans l'installateur) ; le
-# système installé suit l'image GHCR, donc les mises à jour automatiques de L2 s'appliquent.
+# ISO PHASMA (LNX-102, jalon L10) : l'ISO officielle de Pop!_OS 26.04 dont le système reçoit les
+# paquets PHASMA (construits ici) et perd Flatpak. Installateur et démarrage de Pop!_OS
+# inchangés : l'installation est interactive (disque, utilisateur, langue au choix).
 on:
   workflow_dispatch:
-    inputs:
-      canal:
-        description: "Canal de l'image (latest = main, dev)"
-        default: latest
-        type: choice
-        options: [latest, dev]
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/iso.yml", "image/iso/**"]
+    paths: [".github/workflows/iso.yml", "packaging/**"]
 
 concurrency:
   group: iso-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # bootc-image-builder figé par empreinte (version « latest » du 2026-11-24) : un changement
-  # amont ne doit pas changer le comportement de l'installateur sans revue. À mettre à jour à
-  # la main, en vérifiant de nouveau les captures de la VM.
-  BIB: quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642
-  # Une PR teste la chaîne de construction sur le canal dev.
-  CANAL: ${{ inputs.canal || (github.event_name == 'pull_request' && 'dev') || 'latest' }}
+  # ISO de Pop!_OS figée par empreinte (build 9 du 2026-12-04, donnée par
+  # https://api.pop-os.org/builds/26.04/generic) : une nouvelle ISO amont ne change rien sans revue.
+  # À mettre à jour à la main, en revérifiant les captures de la VM.
+  POP_ISO_URL: https://iso.pop-os.org/26.04/amd64/generic/9/pop-os_26.04_amd64_generic_9.iso
+  POP_ISO_SHA256: 6be1bc1aec9a623d3c2ef766ef6a985eca24915b2f62f3cf4aff5c1032450e11
 
 jobs:
   iso:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Libérer de la place disque
         run: |
@@ -45,69 +39,39 @@ jobs:
           sudo docker image prune -af > /dev/null
           df -h /
 
-      - name: Récupérer l'image système
+      - name: Paquets PHASMA (Ubuntu 26.04, base de Pop!_OS 26.04)
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/phasma-linux:${CANAL}"
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
-          # Dans le stockage de root : bootc-image-builder tourne avec sudo.
-          sudo podman pull "$image"
+          docker run --rm -v "$PWD":/src -w /src ubuntu:26.04 bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q > /dev/null
+            apt-get install -y -q --no-install-recommends cargo rustc dpkg-dev librsvg2-bin libwayland-dev libxkbcommon-dev pkg-config git curl ca-certificates > /dev/null
+            git config --global --add safe.directory /src
+            packaging/deb/construire.sh paquets
+            chown -R '"$(id -u):$(id -g)"' paquets target'
+          ls -l paquets
 
-      - name: Construire l'ISO
+      - name: ISO de Pop!_OS
         run: |
-          mkdir -p sortie
-          sudo podman run --rm --privileged \
-            --security-opt label=type:unconfined_t \
-            -v ./image/iso/config.toml:/config.toml:ro \
-            -v ./sortie:/output \
-            -v /var/lib/containers/storage:/var/lib/containers/storage \
-            "$BIB" \
-            --type anaconda-iso --rootfs btrfs --use-librepo=True \
-            "$IMAGE"
-          sudo chown -R "$(id -u):$(id -g)" sortie
-          iso=$(find sortie -name '*.iso' | head -1)
-          test -n "$iso"
-          mv "$iso" "phasma-linux-${CANAL}.iso"
-          sha256sum "phasma-linux-${CANAL}.iso" | tee "phasma-linux-${CANAL}.iso.sha256"
-          ls -lh phasma-linux-*.iso
-          sudo rm -rf sortie
+          curl -sSfL --retry 3 -o pop.iso "$POP_ISO_URL"
+          echo "$POP_ISO_SHA256  pop.iso" | sha256sum -c -
+
+      - name: Construire l'ISO PHASMA
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends squashfs-tools xorriso
+          sudo TMPDIR="$RUNNER_TEMP" packaging/iso/construire.sh pop.iso paquets phasma-linux.iso
+          sudo chown "$(id -u):$(id -g)" phasma-linux.iso
+          rm pop.iso
+          sha256sum phasma-linux.iso | tee phasma-linux.iso.sha256
 
       - name: Démarrer l'ISO dans une machine virtuelle
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils netpbm socat
-          # KVM pour l'utilisateur du runner.
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils netpbm socat ovmf
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          mkdir -p demo
-          qemu-img create -f qcow2 disque.qcow2 40G
-          qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 \
-            -cdrom "phasma-linux-${CANAL}.iso" -drive file=disque.qcow2,if=virtio \
-            -display none -vga std -serial file:demo/serie.log \
-            -monitor unix:moniteur.sock,server,nowait &
-          # L'installateur graphique met quelques minutes à apparaître (menu GRUB compris).
-          for i in $(seq 1 12); do
-            sleep 30
-            echo "screendump demo/ecran-$i.ppm" | socat - UNIX-CONNECT:moniteur.sock > /dev/null || true
-          done
-          echo "quit" | socat - UNIX-CONNECT:moniteur.sock > /dev/null || true
-          test -s demo/ecran-1.ppm || { echo "KO : aucune capture, la VM n'a pas démarré (KVM ?)"; exit 1; }
-          for f in demo/ecran-*.ppm; do pnmtopng "$f" > "${f%.ppm}.png" && rm "$f"; done
-          # L'installateur doit attendre l'utilisateur : jamais d'installation sans question
-          # (le kickstart de bootc-image-builder écrit « Install finished » à la fin).
-          if grep -q "Install finished" demo/serie.log; then
-            echo "KO : l'ISO s'est installée toute seule (disque effacé sans question)"; exit 1
-          fi
-          # Même sans message sur la console : le disque de la VM doit être resté vide.
-          used=$(qemu-img info --output=json disque.qcow2 | python3 -c "import sys, json; print(json.load(sys.stdin)['actual-size'])")
-          echo "Disque de la VM : $used octets écrits"
-          test "$used" -lt 50000000 || { echo "KO : l'installateur a écrit sur le disque sans question"; exit 1; }
-          # Et il est bien affiché : la dernière capture n'est pas un écran uni.
-          last=$(ls -v demo/ecran-*.png | tail -1)
-          colors=$(pngtopnm "$last" | ppmhist -noheader | wc -l)
-          echo "Couleurs sur $last : $colors"
-          test "$colors" -gt 50
+          scripts/test-iso-vm.sh phasma-linux.iso demo
 
-      - name: Captures de l'installateur
+      - name: Captures de la VM
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -118,9 +82,9 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: phasma-linux-${{ env.CANAL }}-iso
+          name: phasma-linux-iso
           path: |
-            phasma-linux-${{ env.CANAL }}.iso
-            phasma-linux-${{ env.CANAL }}.iso.sha256
+            phasma-linux.iso
+            phasma-linux.iso.sha256
           compression-level: 0
           retention-days: 30

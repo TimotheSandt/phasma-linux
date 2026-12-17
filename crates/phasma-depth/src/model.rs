@@ -90,8 +90,8 @@ pub fn is_valid(path: &Path, expected: &str) -> bool {
 }
 
 /// Vrai si le modèle du système est présent et a la bonne taille. Son empreinte n'est pas
-/// recalculée à chaque session : `/usr` est en lecture seule et vérifié par l'image (bootc),
-/// et le fichier y a été contrôlé au SHA-256 pendant la construction.
+/// recalculée à chaque session : il vient du paquet `phasma-model` (dpkg en garde l'empreinte),
+/// et le fichier a été contrôlé au SHA-256 pendant la construction du paquet.
 pub fn is_system_model(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == MODEL_BYTES)
 }
