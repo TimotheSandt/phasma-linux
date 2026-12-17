@@ -139,8 +139,18 @@ pages_file="$XDG_CONFIG_HOME/phasma/pages.toml"
 echo "640 500" >&3; echo "molette -1" >&3; sleep 1; grim "$out/accueil-barre.png"
 # LA1 : la grille de toutes les apps (LA2 ne montre que celles de la page sans recherche).
 "$target/phasma-shell" style set launcher LA1 > /dev/null; sleep 2
-"$target/phasma-shell" launcher; sleep 1.5; grim "$out/lanceur.png"
-echo "245 225" >&3; sleep 0.3; echo "clic-droit" >&3; sleep 1; grim "$out/lanceur-ajout.png"
+# Le lanceur s'ouvre en s'animant (lent sous sway en rendu logiciel) : 3 s, et le pointeur
+# bouge sur l'app avant le clic pour que la nouvelle surface le reçoive.
+"$target/phasma-shell" launcher; sleep 3; grim "$out/lanceur.png"
+# Sous sway sans écran, le premier clic droit sur le lanceur à peine ouvert est parfois perdu
+# (une fois sur trois ou quatre en local, cause non trouvée, G-01) : jusqu'à trois essais.
+for essai in 1 2 3; do
+  echo "240 220" >&3; sleep 0.3; echo "245 225" >&3; sleep 0.3
+  echo "clic-droit" >&3; sleep 1
+  grep -q temoin-b <(python3 -c "import sys,tomllib; print(tomllib.load(open(sys.argv[1],'rb'))['page'][0]['apps'])" "$pages_file") && break
+  echo "clic droit sur le lanceur sans effet (essai $essai)"
+done
+grim "$out/lanceur-ajout.png"
 python3 - "$pages_file" <<'PY' || { echo "KO ajout depuis le lanceur"; cat "$pages_file"; exit 1; }
 import sys, tomllib
 pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
@@ -149,12 +159,18 @@ PY
 [ ! -f "$run/lance-b" ] || { echo "KO le clic droit a lancé l'app"; exit 1; }
 "$target/phasma-shell" launcher; sleep 1
 echo "OK lanceur : clic droit sur Témoin b, ajouté à la page 1 sans le lancer"
-# Édition directe (LNX-92). Un clic sélectionne Témoin a sans le lancer ; clic droit, « Vers la
-# page suivante » : il passe à la page 2.
+# Édition directe (LNX-92). Un clic sur le fond désélectionne ; un clic sélectionne Témoin a
+# sans le lancer, un second clic sur l'app sélectionnée la lance ; clic droit, « Vers la page
+# suivante » : elle passe à la page 2.
+echo "640 400" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
 rm -f "$run/lance-a"
 echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5; grim "$out/selection.png"
 [ ! -f "$run/lance-a" ] || { echo "KO un simple clic a lancé l'app"; exit 1; }
 echo "OK sélection : un clic ne lance pas l'app"
+echo "clic" >&3
+for _ in $(seq 20); do [ -f "$run/lance-a" ] && break; sleep 0.25; done
+[ -f "$run/lance-a" ] || { echo "KO un clic sur l'app sélectionnée ne l'a pas lancée"; exit 1; }
+echo "OK un clic sur l'app sélectionnée la lance"
 echo "clic-droit" >&3; sleep 1; grim "$out/menu-app.png"
 echo "140 214" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO déplacement par le menu"; cat "$pages_file"; exit 1; }

@@ -919,7 +919,9 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
-        if self.press.is_some() || self.app_drag.is_some() {
+        // Toujours à l'écoute : un clic arrive avec son relâchement dans la même image, avant
+        // qu'un abonnement ouvert par l'appui ne soit en place.
+        {
             subs.push(event::listen_with(|event, _, _| match event {
                 cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                     Some(Message::AppDrop)
@@ -1458,14 +1460,21 @@ impl HomeApp {
             Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::Select(id, app) => {
                 self.menu = None;
+                // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10, Q-11), au
+                // relâchement seulement : une app sélectionnée peut encore être glissée.
                 let at = self
                     .cursor
                     .filter(|(s, _)| *s == id)
                     .map_or(Point::ORIGIN, |(_, p)| p);
+                let was_selected = self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|(s, a)| *s == id && *a == app);
                 self.press = Some(edit::Press {
                     surface: id,
                     app: app.clone(),
                     at,
+                    was_selected,
                 });
                 self.selection = Some((id, app));
             }
@@ -1481,7 +1490,7 @@ impl HomeApp {
                     d.hover = None;
                 }
             }
-            Message::AppDrop => self.app_drop(),
+            Message::AppDrop => return self.app_drop(),
             Message::AppDragTick => self.app_drag_tick(),
             Message::Deselect => {
                 self.menu = None;
