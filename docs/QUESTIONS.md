@@ -58,3 +58,10 @@ Chaque lot = une PR vers `milestone/L7`. Accord de Timothe pour coder sans atten
 
 ## Q-09 — Touche du tableau de bord WD4 (2026-12-04, ouverte)
 Le rapport de DA met le tableau de bord sur Super + W. Dans COSMIC, Super + W montre déjà les espaces de travail. Codé comme le rapport : Super + W ouvre le tableau de bord (raccourci de l'utilisateur, qui passe devant celui du système), les espaces de travail restent accessibles par la barre. Autre choix possible : Super + D (libre dans COSMIC). À trancher par Timothe ; le changement tient en une ligne (`DASHBOARD_KEY`).
+
+## Q-12 — Où publier le dépôt apt de PHASMA (2026-12-17, ouverte)
+Le dépôt `phasma-linux` est privé, et GitHub Pages n'est pas offert pour un dépôt privé sur le plan gratuit ; un PC installé doit pourtant télécharger les paquets sans compte. Options :
+1. un petit dépôt public `phasma-apt` qui ne contient que les paquets construits et signés, publié par GitHub Pages (le code reste privé) ; **recommandée** ;
+2. rendre `phasma-linux` public ;
+3. un hébergement externe (par exemple Cloudflare R2, gratuit jusqu'à 10 Go, compte nécessaire).
+En attendant : paquets construits par la CI (artefact `phasma-deb`) et installés à la main.
