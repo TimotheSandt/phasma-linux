@@ -153,7 +153,7 @@ impl HomeApp {
             return widget::Space::new().into();
         };
         // Une page d'état montrée à la place des apps cache aussi les widgets de la page.
-        if s.left > 0 || self.replacing_state().is_some() || s.mode == Mode::Drawer {
+        if s.left > 0 || self.replacing_state().is_some() {
             return widget::Space::new().into();
         }
         let (page, widgets) = self.page_widgets(main);
