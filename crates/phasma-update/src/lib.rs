@@ -1,9 +1,10 @@
-//! Politique de mise à jour de la distribution PHASMA (LNX-11, LNX-12).
+//! Politique de mise à jour de la distribution PHASMA (LNX-11, LNX-12), sur Pop!_OS 26.04 par
+//! apt (LNX-101, jalon L10 ; avant : image bootc sur Fedora).
 //!
 //! Trois modes, choisis par l'utilisateur :
-//! - `auto` (défaut) : le système télécharge et prépare la nouvelle image tout seul ; elle
-//!   s'applique au redémarrage suivant. Les Flatpak système sont mis à jour aussi.
-//! - `prompt` : le système vérifie seulement s'il y a une mise à jour et la **propose** par une
+//! - `auto` (défaut) : le système rafraîchit les dépôts et installe les mises à jour tout seul,
+//!   par `unattended-upgrade` (sans redémarrer ni retirer de paquet).
+//! - `prompt` : le système vérifie seulement s'il y a des mises à jour et les **propose** par une
 //!   notification ; rien n'est installé sans l'accord de l'utilisateur.
 //! - `manual` : aucune vérification automatique ; l'utilisateur lance `phasma-update apply`.
 //!
@@ -22,6 +23,8 @@ pub const VENDOR_CONFIG: &str = "/usr/share/phasma/updates.toml";
 /// Présent quand une mise à jour attend l'accord de l'utilisateur (mode `prompt`).
 /// Le service utilisateur `phasma-update-notify.path` surveille ce fichier.
 pub const MARKER: &str = "/run/phasma/update-available";
+/// Posé par les paquets (noyau, bibliothèques de base) qui demandent un redémarrage.
+pub const REBOOT_REQUIRED: &str = "/run/reboot-required";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -56,20 +59,17 @@ impl Mode {
 pub struct Config {
     #[serde(default)]
     pub mode: Mode,
-    /// Mettre aussi à jour les applications Flatpak installées pour tout le système.
-    #[serde(default = "yes")]
-    pub flatpak: bool,
-}
-
-fn yes() -> bool {
-    true
+    /// Ancienne option des Flatpak (image Fedora) : lue pour ne pas casser un ancien fichier,
+    /// sans effet, jamais réécrite (Flatpak retiré au jalon L10).
+    #[serde(default, skip_serializing)]
+    pub flatpak: Option<bool>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             mode: Mode::Auto,
-            flatpak: true,
+            flatpak: None,
         }
     }
 }
@@ -78,8 +78,6 @@ impl Default for Config {
 pub enum UpdateError {
     #[error("configuration illisible : {0}")]
     Config(String),
-    #[error("statut bootc illisible : {0}")]
-    Status(String),
 }
 
 impl Config {
@@ -89,9 +87,8 @@ impl Config {
 
     pub fn to_toml(&self) -> String {
         format!(
-            "# Mode de mise à jour PHASMA : auto, prompt (proposée) ou manual.\nmode = \"{}\"\nflatpak = {}\n",
-            self.mode.as_str(),
-            self.flatpak
+            "# Mode de mise à jour PHASMA : auto, prompt (proposée) ou manual.\nmode = \"{}\"\n",
+            self.mode.as_str()
         )
     }
 
@@ -105,7 +102,7 @@ impl Config {
         let broken = |e: UpdateError| {
             let cfg = Self {
                 mode: Mode::Prompt,
-                flatpak: true,
+                flatpak: None,
             };
             (cfg, Some(e))
         };
@@ -117,7 +114,6 @@ impl Config {
                         Err(UpdateError::Config(e)) => {
                             broken(UpdateError::Config(format!("{} : {e}", path.display())))
                         }
-                        Err(e) => broken(e),
                     };
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -131,27 +127,27 @@ impl Config {
 /// Une action système.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Télécharge et prépare la nouvelle image, appliquée au prochain démarrage (sans redémarrer).
-    StageImage,
-    /// Récupère seulement les métadonnées de la nouvelle image.
-    CheckImage,
-    /// Met à jour les Flatpak système.
-    UpdateFlatpaks,
+    /// Rafraîchit la liste des paquets des dépôts (`apt-get update`).
+    Refresh,
+    /// Installe les mises à jour avec `unattended-upgrade` : sans question, sans redémarrer,
+    /// sans retirer de paquet, en gardant les fichiers de configuration modifiés. Les dépôts
+    /// suivis sont réglés par `/etc/apt/apt.conf.d/51phasma-mises-a-jour` (livré par le paquet).
+    Upgrade,
 }
 
 impl Step {
     /// Programme et arguments à lancer.
     pub fn command(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            Self::StageImage => ("bootc", &["upgrade", "--quiet"]),
-            Self::CheckImage => ("bootc", &["upgrade", "--check", "--quiet"]),
-            Self::UpdateFlatpaks => ("flatpak", &["update", "--system", "--noninteractive", "-y"]),
+            Self::Refresh => ("apt-get", &["update", "-q"]),
+            Self::Upgrade => ("unattended-upgrade", &[]),
         }
     }
 }
 
-/// Lance toutes les étapes avec `exec` (programme, arguments), même après un échec : une
-/// image en échec n'empêche pas les Flatpak. Renvoie les erreurs réunies.
+/// Lance toutes les étapes avec `exec` (programme, arguments), même après un échec : un dépôt
+/// injoignable n'empêche pas d'installer ce que les autres ont apporté. Renvoie les erreurs
+/// réunies.
 pub fn run_steps(
     steps: &[Step],
     mut exec: impl FnMut(&str, &[&str]) -> Result<(), String>,
@@ -191,64 +187,35 @@ pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
 /// Ce que fait le minuteur système selon le mode.
 pub fn scheduled_plan(cfg: &Config) -> Vec<Step> {
     match cfg.mode {
-        Mode::Auto => apply_plan(cfg),
-        Mode::Prompt => vec![Step::CheckImage],
+        Mode::Auto => apply_plan(),
+        Mode::Prompt => vec![Step::Refresh],
         Mode::Manual => Vec::new(),
     }
 }
 
 /// Ce que fait `phasma-update apply` (accord de l'utilisateur ou lancement manuel).
-pub fn apply_plan(cfg: &Config) -> Vec<Step> {
-    let mut steps = vec![Step::StageImage];
-    if cfg.flatpak {
-        steps.push(Step::UpdateFlatpaks);
-    }
-    steps
+pub fn apply_plan() -> Vec<Step> {
+    vec![Step::Refresh, Step::Upgrade]
 }
 
-/// Lit la sortie de `bootc status --format=json` : renvoie l'empreinte de l'image disponible
-/// si `bootc upgrade --check` en a trouvé une différente de l'image en cours, sinon `None`.
-pub fn available_update(status_json: &str) -> Result<Option<String>, UpdateError> {
-    #[derive(Deserialize)]
-    struct Root {
-        status: Status,
-    }
-    #[derive(Deserialize)]
-    struct Status {
-        booted: Option<Entry>,
-        staged: Option<Entry>,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Entry {
-        image: Option<Image>,
-        cached_update: Option<Image>,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Image {
-        image_digest: String,
-    }
+/// Commande qui simule la mise à jour, pour savoir ce qui est disponible (mode `prompt`).
+pub const SIMULATE: (&str, &[&str]) = ("apt-get", &["-s", "-q", "dist-upgrade"]);
 
-    let root: Root = parse_json(status_json)?;
-    let Some(booted) = root.status.booted else {
-        return Ok(None);
-    };
-    let current = booted.image.map(|i| i.image_digest);
-    let staged = root
-        .status
-        .staged
-        .and_then(|s| s.image)
-        .map(|i| i.image_digest);
-    Ok(booted
-        .cached_update
-        .map(|u| u.image_digest)
-        // Déjà préparée : rien à proposer, il suffit de redémarrer.
-        .filter(|d| Some(d) != current.as_ref() && Some(d) != staged.as_ref()))
-}
-
-fn parse_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, UpdateError> {
-    serde_json::from_str(json).map_err(|e| UpdateError::Status(e.to_string()))
+/// Lit la simulation d'apt ([`SIMULATE`]) : les paquets qui seraient installés ou mis à jour,
+/// « nom version », triés. Vide : système à jour.
+pub fn pending_upgrades(simulation: &str) -> Vec<String> {
+    let mut list: Vec<String> = simulation
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("Inst ")?;
+            let name = rest.split_whitespace().next()?;
+            let version = rest.split_once('(')?.1.split_whitespace().next()?;
+            Some(format!("{name} {version}"))
+        })
+        .collect();
+    list.sort();
+    list.dedup();
+    list
 }
 
 #[cfg(test)]
@@ -258,22 +225,25 @@ mod tests {
     #[test]
     fn every_step_runs_and_failures_are_gathered() {
         let mut ran = Vec::new();
-        let result = run_steps(&[Step::StageImage, Step::UpdateFlatpaks], |program, _| {
+        let result = run_steps(&[Step::Refresh, Step::Upgrade], |program, _| {
             ran.push(program.to_string());
-            if program == "bootc" {
-                Err("bootc upgrade a échoué (code 1)".into())
+            if program == "apt-get" {
+                Err("apt-get update a échoué (code 100)".into())
             } else {
                 Ok(())
             }
         });
-        // L'image en échec n'empêche pas les Flatpak (G-14).
-        assert_eq!(ran, ["bootc", "flatpak"]);
-        assert_eq!(result, Err("bootc upgrade a échoué (code 1)".into()));
-        let both = run_steps(&[Step::StageImage, Step::UpdateFlatpaks], |p, _| {
+        // Un dépôt injoignable n'empêche pas l'installation (G-14).
+        assert_eq!(ran, ["apt-get", "unattended-upgrade"]);
+        assert_eq!(result, Err("apt-get update a échoué (code 100)".into()));
+        let both = run_steps(&[Step::Refresh, Step::Upgrade], |p, _| {
             Err(format!("{p} en échec"))
         });
-        assert_eq!(both, Err("bootc en échec ; flatpak en échec".into()));
-        assert_eq!(run_steps(&[Step::CheckImage], |_, _| Ok(())), Ok(()));
+        assert_eq!(
+            both,
+            Err("apt-get en échec ; unattended-upgrade en échec".into())
+        );
+        assert_eq!(run_steps(&[Step::Refresh], |_, _| Ok(())), Ok(()));
     }
 
     #[test]
@@ -294,14 +264,8 @@ mod tests {
     }
 
     #[test]
-    fn default_is_auto_with_flatpak() {
-        assert_eq!(
-            Config::default(),
-            Config {
-                mode: Mode::Auto,
-                flatpak: true
-            }
-        );
+    fn default_is_auto() {
+        assert_eq!(Config::default().mode, Mode::Auto);
         assert_eq!(Config::from_toml("").unwrap(), Config::default());
     }
 
@@ -309,9 +273,16 @@ mod tests {
     fn toml_round_trip() {
         let cfg = Config {
             mode: Mode::Prompt,
-            flatpak: false,
+            flatpak: None,
         };
         assert_eq!(Config::from_toml(&cfg.to_toml()).unwrap(), cfg);
+    }
+
+    #[test]
+    fn old_flatpak_option_is_read_and_dropped() {
+        let old = Config::from_toml("mode = \"manual\"\nflatpak = true\n").unwrap();
+        assert_eq!(old.mode, Mode::Manual);
+        assert!(!old.to_toml().contains("flatpak"));
     }
 
     #[test]
@@ -323,27 +294,31 @@ mod tests {
     #[test]
     fn plans_per_mode() {
         let auto = Config::default();
-        assert_eq!(
-            scheduled_plan(&auto),
-            [Step::StageImage, Step::UpdateFlatpaks]
-        );
+        assert_eq!(scheduled_plan(&auto), [Step::Refresh, Step::Upgrade]);
         let prompt = Config {
             mode: Mode::Prompt,
             ..auto.clone()
         };
-        assert_eq!(scheduled_plan(&prompt), [Step::CheckImage]);
+        // Proposée : seulement rafraîchir, rien n'est installé.
+        assert_eq!(scheduled_plan(&prompt), [Step::Refresh]);
         let manual = Config {
             mode: Mode::Manual,
-            flatpak: false,
+            ..auto
         };
         assert!(scheduled_plan(&manual).is_empty());
-        assert_eq!(apply_plan(&manual), [Step::StageImage]);
+        assert_eq!(apply_plan(), [Step::Refresh, Step::Upgrade]);
     }
 
     #[test]
-    fn staging_never_reboots() {
-        let (_, args) = Step::StageImage.command();
-        assert!(!args.contains(&"--apply"), "--apply redémarre la machine");
+    fn upgrade_never_reboots_nor_asks() {
+        let (program, args) = Step::Upgrade.command();
+        assert_eq!(program, "unattended-upgrade");
+        assert!(args.is_empty());
+        let (_, sim) = SIMULATE;
+        assert!(
+            sim.contains(&"-s"),
+            "la vérification ne doit rien installer"
+        );
     }
 
     #[test]
@@ -367,41 +342,25 @@ mod tests {
         assert_eq!(Config::load(&etc, &vendor), (Config::default(), None));
     }
 
-    const STATUS: &str = r#"{"apiVersion":"org.containers.bootc/v1","kind":"BootcHost",
-      "status":{"staged":null,"rollback":null,
-        "booted":{"image":{"image":{"image":"ghcr.io/timothesandt/phasma-linux:latest","transport":"registry"},
-          "version":"44.20261201","timestamp":null,"imageDigest":"sha256:aaa"},
-          "cachedUpdate":CACHED,"incompatible":false,"pinned":false}}}"#;
-
     #[test]
-    fn detects_available_update() {
-        let with = STATUS.replace(
-            "CACHED",
-            r#"{"imageDigest":"sha256:bbb","version":"44.20261202"}"#,
-        );
+    fn pending_upgrades_come_from_the_simulation() {
+        let sim = "Lecture des listes de paquets...
+Les paquets suivants seront mis à jour :
+  phasma tzdata
+Inst phasma [0.6.0] (0.7.0 PHASMA:stable [amd64])
+Inst tzdata [2026a-1] (2026c-0ubuntu0.26.04 Ubuntu:26.04/resolute-updates [all])
+Inst libnouveau1 (1.2-1 Ubuntu:26.04/resolute [amd64])
+Conf phasma (0.7.0 PHASMA:stable [amd64])
+Conf tzdata (2026c-0ubuntu0.26.04 Ubuntu:26.04/resolute-updates [all])
+";
         assert_eq!(
-            available_update(&with).unwrap().as_deref(),
-            Some("sha256:bbb")
+            pending_upgrades(sim),
+            [
+                "libnouveau1 1.2-1",
+                "phasma 0.7.0",
+                "tzdata 2026c-0ubuntu0.26.04"
+            ]
         );
-        let none = STATUS.replace("CACHED", "null");
-        assert_eq!(available_update(&none).unwrap(), None);
-        let same = STATUS.replace("CACHED", r#"{"imageDigest":"sha256:aaa"}"#);
-        assert_eq!(available_update(&same).unwrap(), None);
-    }
-
-    #[test]
-    fn already_staged_update_is_not_proposed_again() {
-        let json = STATUS
-            .replace("CACHED", r#"{"imageDigest":"sha256:bbb"}"#)
-            .replace(
-                r#""staged":null"#,
-                r#""staged":{"image":{"imageDigest":"sha256:bbb"},"cachedUpdate":null}"#,
-            );
-        assert_eq!(available_update(&json).unwrap(), None);
-    }
-
-    #[test]
-    fn garbage_status_is_an_error() {
-        assert!(available_update("pas du json").is_err());
+        assert!(pending_upgrades("0 mis à jour, 0 nouvellement installés").is_empty());
     }
 }
