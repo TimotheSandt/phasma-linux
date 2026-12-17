@@ -8,14 +8,14 @@
 | Rendu parallax | Surface layer-shell (smithay-client-toolkit) + wgpu | GPU, une texture par couche de profondeur, posée en arrière-plan par `cosmic-comp`. |
 | Profondeur IA | MiDaS v2.1 small au format ONNX via `tract` (pur Rust) | Même modèle que sur Android ; téléchargé au premier lancement, jamais versionné. `tract` plutôt que `ort` : aucune bibliothèque native à embarquer dans l'image, 0,7 s par image en release (calcul fait une seule fois par fond d'écran). |
 | Stockage | TOML (config) + SQLite (`rusqlite`) si besoin | Simple, lisible. |
-| Distribution | Image bootc sur **Fedora COSMIC Atomic** (validé le 2026-12-02) | Mises à jour atomiques automatiques avec retour arrière. |
+| Distribution | **Pop!_OS 26.04** (base Ubuntu 26.04) et paquets Debian, mises à jour par apt (Q-10, jalon L10 ; avant : image bootc sur Fedora COSMIC Atomic, jalons L2 à L9) | COSMIC est développé et livré par System76 sur Pop!_OS ; apt, choix de Timothe. |
 
 ## Pages d'accueil (LNX-32)
 Le bureau PHASMA a **plusieurs pages**, comme l'écran d'accueil Android : chaque page a ses propres apps et widgets, et on passe de l'une à l'autre par glissement ou raccourci. C'est distinct des bureaux virtuels de COSMIC (qui regroupent des fenêtres) : une page change ce qui est posé sur le fond, pas les fenêtres ouvertes. Les Screen States suspendus prennent des pages à gauche de la page d'accueil, comme sur Android.
 
 ## Crates
 - `phasma-core` : logique pure (widgets JSON, JSONPath, conditions, plus tard moteur de Screen States). **N'importe rien de graphique, de Wayland ni de réseau.**
-- `phasma-update` : politique de mise à jour (modes, plan d'actions, lecture de `bootc status`) et binaire `phasma-update`.
+- `phasma-update` : politique de mise à jour (modes, plan d'actions, lecture de la simulation d'apt) et binaire `phasma-update`.
 - `phasma-shell` : binaire. Assemble l'interface (à venir) et les outils en ligne de commande.
 - `phasma-depth` : estimation de profondeur MiDaS (fonctionnalité `midas`, tract), téléchargement vérifié du modèle (fonctionnalité `download`), découpe en couches avec remplissage de l'arrière-plan, calcul du parallax. Aucune dépendance Wayland : testable partout.
 - `phasma-wallpaper` : le fond d'écran à l'écran (smithay-client-toolkit + wgpu). Seul crate du workspace autorisé à contenir du code `unsafe` (`unsafe_code = "deny"` au lieu de `forbid`), pour un seul bloc commenté : donner la surface Wayland à wgpu.
@@ -33,15 +33,14 @@ Règle de couches : `phasma-core` en bas, importé par tous, n'importe aucun aut
 2. Au rendu : chaque couche est décalée à l'opposé du pointeur, d'autant plus qu'elle est proche (24 px au premier plan, 15 % de ça pour le fond), avec un lissage exponentiel indépendant de la fréquence d'images. L'image est agrandie de la marge maximale pour qu'aucun bord ne soit visible.
 3. Contrainte Wayland : un fond d'écran ne reçoit la position du pointeur que quand celui-ci est sur le bureau (aucune fenêtre dessus). Ailleurs, la scène revient doucement au centre. C'est le comportement attendu d'un fond animé sous Wayland ; l'accéléromètre d'un portable est une autre source possible.
 
-## Distribution (validée par Timothe le 2026-12-02)
-- `image/Containerfile` : `FROM quay.io/fedora-ostree-desktops/cosmic-atomic:<version>` + paquet PHASMA + identité visuelle.
-- GitHub Actions reconstruit l'image chaque jour (correctifs Fedora inclus) et la publie sur GHCR.
-- Réglage des mises à jour (LNX-12), demandé par Timothe :
-  - **Automatique** (défaut) : `phasma-update.timer` (toutes les 6 h) lance `bootc upgrade` : l'image est téléchargée et préparée, appliquée au redémarrage suivant. Jamais de redémarrage forcé (le minuteur bootc d'origine, qui redémarre, est désactivé).
-  - **Proposée** : le même minuteur lance seulement `bootc upgrade --check` ; si une image plus récente existe, il écrit `/run/phasma/update-available`, que surveille le service utilisateur `phasma-update-notify.path`. La notification propose « Mettre à jour » (via `pkexec phasma-update apply`) ou « Plus tard ».
+## Distribution (Pop!_OS 26.04, jalon L10, Q-10)
+- Paquets Debian (LNX-100, `packaging/deb/construire.sh`) : `phasma` (binaires, services, polices, démarrage, bureau de COSMIC détourné par `dpkg-divert`) et `phasma-model` (modèle de profondeur, à part pour ne pas le retélécharger à chaque mise à jour).
+- Réglage des mises à jour (LNX-12, par apt depuis LNX-101), demandé par Timothe :
+  - **Automatique** (défaut) : `phasma-update.timer` (toutes les 6 h) lance `apt-get update` puis `unattended-upgrade`, qui installe les mises à jour de tous les dépôts configurés sans question, sans redémarrer et sans retirer de paquet. Le passage quotidien d'unattended-upgrades est coupé (`/etc/apt/apt.conf.d/51phasma-mises-a-jour`) : seul `phasma-update` décide.
+  - **Proposée** : le même minuteur lance seulement `apt-get update`, puis simule la mise à jour (`apt-get -s dist-upgrade`) ; s'il y a des paquets à installer, il en écrit la liste dans `/run/phasma/update-available`, que surveille le service utilisateur `phasma-update-notify.path`. La notification propose « Mettre à jour » (via `pkexec phasma-update apply`) ou « Plus tard » (tenu jusqu'à une nouvelle liste).
   - **Manuelle** : aucune vérification automatique, l'utilisateur lance la mise à jour lui-même.
-- Sur le PC : `bootc` télécharge la nouvelle image en arrière-plan et l'applique au redémarrage ; l'image précédente reste disponible pour revenir en arrière. Les apps Flatpak se mettent à jour seules.
-- ISO d'installation produite par `bootc-image-builder` (jalon L6).
+- Redémarrage : jamais imposé ; si un paquet le demande (`/run/reboot-required`), `phasma-update apply` et la notification le disent.
+- Pas de Flatpak (retours de l'ISO du 2026-12-10).
 
 ## Screen States (L5)
 Moteur porté d'Android (`phasma_core::states`, mêmes règles que `screenstates/` d'Android v0.10). Un état par fichier `~/.config/phasma/states/<id>.json` :
