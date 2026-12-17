@@ -46,8 +46,9 @@ fn main() -> ExitCode {
                     print!("{}", new.to_toml());
                     return ExitCode::SUCCESS;
                 }
-                let write = std::fs::create_dir_all("/etc/phasma")
-                    .and_then(|()| std::fs::write(ETC_CONFIG, new.to_toml()));
+                let write = std::fs::create_dir_all("/etc/phasma").and_then(|()| {
+                    phasma_update::write_atomic(Path::new(ETC_CONFIG), &new.to_toml())
+                });
                 match write {
                     Ok(()) => {
                         println!("mode de mise à jour : {}", mode.as_str());
@@ -99,22 +100,23 @@ struct Runner {
 }
 
 impl Runner {
+    /// Lance toutes les étapes, même après un échec, et réunit les erreurs.
     fn run_all(&self, steps: &[Step]) -> Result<(), String> {
-        for step in steps {
-            let (program, args) = step.command();
+        phasma_update::run_steps(steps, |program, args| {
             if self.dry_run {
                 println!("{program} {}", args.join(" "));
-                continue;
+                return Ok(());
             }
             let status = Command::new(program)
                 .args(args.iter())
                 .status()
                 .map_err(|e| format!("{program} : {e}"))?;
-            if !status.success() {
-                return Err(format!("{program} {} a échoué ({status})", args.join(" ")));
+            if status.success() {
+                Ok(())
+            } else {
+                Err(format!("{program} {} a échoué ({status})", args.join(" ")))
             }
-        }
-        Ok(())
+        })
     }
 
     /// Mode `prompt` : crée ou retire le marqueur selon ce que `bootc upgrade --check` a trouvé.
