@@ -96,7 +96,7 @@ diff_retour=$(ecart "$out/page-2.png" "$out/page-2-retour.png")
 echo "écarts : page de l'état $diff_etat px, retour $diff_retour px"
 [ "$diff_etat" -gt 2000 ] || { echo "KO PX3 : la verticale n'a pas montré l'état"; exit 1; }
 [ "$diff_retour" -lt 200 ] || { echo "KO PX3 : retour sur une autre page"; exit 1; }
-echo "82 118" >&3; sleep 0.5; echo "clic" >&3
+echo "82 118" >&3; sleep 0.5; echo "double-clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-b" ] && break; sleep 0.25; done
 [ -f "$run/lance-b" ] && [ ! -f "$run/lance-a" ] || { echo "KO PX3 : pas sur la page 2"; cat "$out/accueil.log"; exit 1; }
 echo "OK PX3 : pages à l'horizontale, état à la verticale, retour à la même page"

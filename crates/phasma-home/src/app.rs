@@ -25,6 +25,7 @@ use phasma_core::pointer::PointerMessage;
 use crate::model::{self, WheelPager};
 
 mod edges;
+mod edit;
 mod launcher;
 mod motion;
 mod sleep;
@@ -67,8 +68,6 @@ enum Mode {
     Normal,
     /// Même page, avec les boutons pour retirer ou déplacer les apps, ajouter ou retirer des pages.
     Edit,
-    /// Toutes les apps installées : un clic ajoute l'app à la page courante.
-    Drawer,
 }
 
 struct Surface {
@@ -147,6 +146,13 @@ struct HomeApp {
     drag: Option<widgets::Drag>,
     /// Dernière position du pointeur, et sur quelle surface.
     cursor: Option<(SurfaceId, Point)>,
+    /// App sélectionnée d'un clic sur un écran de l'accueil (LNX-92).
+    selection: Option<(SurfaceId, String)>,
+    /// Menu du clic droit ouvert (LNX-92).
+    menu: Option<edit::Menu>,
+    /// Bouton tenu sur une app, et app glissée (LNX-93).
+    press: Option<edit::Press>,
+    app_drag: Option<edit::AppDrag>,
     /// Tableau de bord ouvert (WD4).
     dashboard: Option<SurfaceId>,
     /// Veille montrée (VR2), et ses contours déjà prêts.
@@ -192,7 +198,6 @@ enum Message {
     /// Aller à une page de gauche (1 = la plus proche de l'accueil), 0 = pages d'accueil.
     GoLeft(SurfaceId, usize),
     SetMode(SurfaceId, Mode),
-    AddApp(SurfaceId, String),
     RemoveApp(SurfaceId, String),
     /// Déplace l'app vers la page suivante (`true`) ou précédente.
     MoveApp(SurfaceId, String, bool),
@@ -204,6 +209,20 @@ enum Message {
     LauncherQuery(String),
     LauncherSubmit,
     LauncherPick(launcher::Pick),
+    /// Clic droit sur une app du lanceur : l'ajouter à la page montrée (LNX-91).
+    LauncherAddHome(String),
+    /// Édition directe (LNX-92) : sélection d'un clic, clic sur le fond, clic droit, menu,
+    /// touches quand une app est sélectionnée.
+    Select(SurfaceId, String),
+    Deselect,
+    OpenMenu(SurfaceId, edit::Target),
+    MenuPick(model::MenuItem),
+    EditKey(edit::EditKey),
+    /// Glisser une app (LNX-93) : app survolée, quittée, bouton relâché, attente au bord.
+    AppHover(Option<String>),
+    AppHoverEnd(String),
+    AppDrop,
+    AppDragTick,
     LauncherCategory(Option<phasma_core::launcher::Category>),
     LauncherKey(SurfaceId, launcher::Key),
     /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
@@ -628,6 +647,15 @@ impl HomeApp {
         on_press: Option<Message>,
         edit: Option<SurfaceId>,
     ) -> Element<'_, Message> {
+        button::custom(self.tile_body(id, edit))
+            .class(cosmic::theme::Button::Icon)
+            .padding(6)
+            .on_press_maybe(on_press)
+            .into()
+    }
+
+    /// Icône et nom d'une app ; en mode « Modifier », ses boutons dessous.
+    fn tile_body(&self, id: &str, edit: Option<SurfaceId>) -> Element<'_, Message> {
         let t = &self.tiles[id];
         let picture = match t.icon.as_deref() {
             Some(p) if p.starts_with('/') => icon(icon::from_path(PathBuf::from(p))).size(ICON),
@@ -669,16 +697,11 @@ impl HomeApp {
             };
             parts.push(widget::row::with_children(row).spacing(4).into());
         }
-        button::custom(
-            widget::column::with_children(parts)
-                .spacing(6)
-                .align_x(Alignment::Center)
-                .width(Length::Fixed(TILE)),
-        )
-        .class(cosmic::theme::Button::Icon)
-        .padding(6)
-        .on_press_maybe(on_press)
-        .into()
+        widget::column::with_children(parts)
+            .spacing(6)
+            .align_x(Alignment::Center)
+            .width(Length::Fixed(TILE))
+            .into()
     }
 
     /// Grille d'icônes sur `width` pixels.
@@ -691,50 +714,6 @@ impl HomeApp {
             rows.push(widget::row::with_children(row).spacing(SPACING).into());
         }
         widget::column::with_children(rows).spacing(SPACING).into()
-    }
-
-    /// Toutes les apps : un clic ajoute l'app à la page courante (déjà présente : grisée).
-    fn drawer(&self, id: SurfaceId, s: &Surface) -> Element<'_, Message> {
-        let mut all: Vec<&Tile> = self.tiles.values().collect();
-        all.sort_by_key(|t| (t.name.to_lowercase(), t.id.clone()));
-        let on_page: HashSet<&str> = self
-            .home
-            .pages
-            .get(s.page)
-            .map(|p| p.apps.iter().map(String::as_str).collect())
-            .unwrap_or_default();
-        let tiles = all
-            .into_iter()
-            .map(|t| {
-                let press =
-                    (!on_page.contains(t.id.as_str())).then(|| Message::AddApp(id, t.id.clone()));
-                self.tile(&t.id, press, None)
-            })
-            .collect();
-        let header = widget::row::with_children(vec![
-            text(format!("Ajouter à la page {}", s.page + 1))
-                .size(20)
-                .width(Length::Fill)
-                .into(),
-            button::suggested("Terminé")
-                .on_press(Message::SetMode(id, Mode::Normal))
-                .into(),
-        ])
-        .align_y(Alignment::Center);
-        let list = widget::scrollable(
-            container(self.grid(tiles, s.size.width - 2.0 * SPACING)).width(Length::Fill),
-        )
-        .height(Length::Fill);
-        container(widget::column::with_children(vec![header.into(), list.into()]).spacing(SPACING))
-            .padding([TOP, SPACING, 96.0, SPACING])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .class({
-                let mut style = look::panel_style(self.vlook(), 0.6);
-                style.border = Border::default();
-                cosmic::theme::Container::custom(move |_| style)
-            })
-            .into()
     }
 }
 
@@ -763,7 +742,9 @@ impl HomeApp {
                         move |_: &mut HomeApp| SctkLayerSurfaceSettings {
                             id,
                             layer: Layer::Bottom,
-                            keyboard_interactivity: KeyboardInteractivity::None,
+                            // Le clavier quand on clique l'accueil, comme un bureau : Suppr,
+                            // Entrée et Échap sur l'app sélectionnée (LNX-92).
+                            keyboard_interactivity: KeyboardInteractivity::OnDemand,
                             input_zone: None,
                             anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
                             output: IcedOutput::Output(output.clone()),
@@ -863,6 +844,10 @@ impl cosmic::Application for HomeApp {
             edges: HashMap::new(),
             drag: None,
             cursor: None,
+            selection: None,
+            menu: None,
+            press: None,
+            app_drag: None,
             dashboard: None,
             sleep: None,
             contour_cache: None,
@@ -922,6 +907,32 @@ impl cosmic::Application for HomeApp {
                     .map(|k| Message::LauncherKey(window, k)),
                 _ => None,
             }));
+        }
+        if (self.selection.is_some() || self.menu.is_some()) && self.launcher.is_none() {
+            subs.push(event::listen_with(|event, status, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key,
+                    ..
+                }) if status == event::Status::Ignored => {
+                    edit::edit_key(&key).map(Message::EditKey)
+                }
+                _ => None,
+            }));
+        }
+        // Toujours à l'écoute : un clic arrive avec son relâchement dans la même image, avant
+        // qu'un abonnement ouvert par l'appui ne soit en place.
+        {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::AppDrop)
+                }
+                _ => None,
+            }));
+        }
+        if self.app_drag.is_some() {
+            subs.push(
+                cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::AppDragTick),
+            );
         }
         if self.drag.is_some() {
             subs.push(event::listen_with(|event, _, _| match event {
@@ -1012,9 +1023,6 @@ impl HomeApp {
         let Some(s) = self.surfaces.get(&id) else {
             return widget::Space::new().into();
         };
-        if s.mode == Mode::Drawer && s.left == 0 && self.replacing_state().is_none() {
-            return self.drawer(id, s);
-        }
         let left_pages = self.left_pages();
         // Page d'état montrée à la place des apps : page de gauche, ou état qui remplace l'accueil.
         let state_shown: Option<(&ScreenStateDef, LeftPage)> = if s.left > 0 {
@@ -1057,20 +1065,14 @@ impl HomeApp {
                 if edit {
                     self.tile(a, None, Some(id))
                 } else {
-                    self.tile(a, Some(Message::Launch(a.to_string())), None)
+                    self.home_tile(id, a)
                 }
             })
             .collect();
         let grid = self.grid(tiles, s.size.width - widgets_width);
-        // « Apps » et « Modifier » agissent sur les pages d'accueil : cachés sur une page d'état.
+        // Les apps s'ajoutent depuis le lanceur (clic droit, LNX-91) ; « Modifier » agit sur les
+        // pages d'accueil : caché sur une page d'état.
         let mut bar: Vec<Element<'_, Message>> = Vec::new();
-        if state_shown.is_none() {
-            bar.push(
-                button::standard("Apps")
-                    .on_press(Message::SetMode(id, Mode::Drawer))
-                    .into(),
-            );
-        }
         let mut marks: Vec<Element<'_, Message>> = (1..=left_pages.len())
             .rev()
             .map(|k| {
@@ -1119,12 +1121,6 @@ impl HomeApp {
                     .on_press(Message::SetMode(id, Mode::Normal))
                     .into(),
             );
-        } else if state_shown.is_none() {
-            bar.push(
-                button::standard("Modifier")
-                    .on_press(Message::SetMode(id, Mode::Edit))
-                    .into(),
-            );
         }
         let bar = widget::row::with_children(bar)
             .spacing(12)
@@ -1160,6 +1156,12 @@ impl HomeApp {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
+        // Clic droit et clic sur le fond : sur les pages d'accueil seulement (LNX-92).
+        let page = if state_shown.is_none() {
+            self.desk(id, (s.size.width, s.size.height), page)
+        } else {
+            page
+        };
         match self.free_handles(id, s) {
             Some(handles) => cosmic::iced::widget::stack([page, handles]).into(),
             None => page,
@@ -1288,11 +1290,6 @@ impl HomeApp {
                     s.mode = mode;
                 }
             }
-            Message::AddApp(id, app) => {
-                if let Some(page) = self.page_of(id) {
-                    self.change(|h| h.add_app(page, &app, None));
-                }
-            }
             Message::RemoveApp(id, app) => {
                 if let Some(page) = self.page_of(id) {
                     self.change(|h| h.remove_app(page, &app));
@@ -1373,6 +1370,7 @@ impl HomeApp {
             Message::Cursor(id, p) => {
                 self.cursor = Some((id, p));
                 self.drag_move(id, p);
+                self.app_drag_move(id, p);
                 if let Some(s) = self.surfaces.get(&id)
                     && s.size.width > 0.0
                 {
@@ -1458,6 +1456,49 @@ impl HomeApp {
             Message::LauncherSubmit => return self.launcher_submit(),
             Message::LauncherPick(_) if self.launcher_leaving() => {}
             Message::LauncherPick(p) => return self.pick(p),
+            Message::LauncherAddHome(_) if self.launcher_leaving() => {}
+            Message::LauncherAddHome(app) => self.add_from_launcher(&app),
+            Message::Select(id, app) => {
+                self.menu = None;
+                // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10, Q-11), au
+                // relâchement seulement : une app sélectionnée peut encore être glissée.
+                let at = self
+                    .cursor
+                    .filter(|(s, _)| *s == id)
+                    .map_or(Point::ORIGIN, |(_, p)| p);
+                let was_selected = self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|(s, a)| *s == id && *a == app);
+                self.press = Some(edit::Press {
+                    surface: id,
+                    app: app.clone(),
+                    at,
+                    was_selected,
+                });
+                self.selection = Some((id, app));
+            }
+            Message::AppHover(app) => {
+                if let Some(d) = self.app_drag.as_mut() {
+                    d.hover = app;
+                }
+            }
+            Message::AppHoverEnd(app) => {
+                if let Some(d) = self.app_drag.as_mut()
+                    && d.hover.as_deref() == Some(app.as_str())
+                {
+                    d.hover = None;
+                }
+            }
+            Message::AppDrop => return self.app_drop(),
+            Message::AppDragTick => self.app_drag_tick(),
+            Message::Deselect => {
+                self.menu = None;
+                self.selection = None;
+            }
+            Message::OpenMenu(id, target) => self.open_menu(id, target),
+            Message::MenuPick(item) => return self.menu_pick(item),
+            Message::EditKey(key) => return self.edit_key_pressed(key),
             Message::LauncherCategory(c) => self.launcher_category(c),
             Message::LauncherKey(window, k) => {
                 if self.launcher.as_ref().is_some_and(|l| l.surface == window) {
