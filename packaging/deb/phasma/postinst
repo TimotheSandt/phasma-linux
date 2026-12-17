@@ -1,0 +1,29 @@
+#!/bin/sh
+# Installation de PHASMA sur Pop!_OS 26.04 (LNX-100) : ce que faisait l'image Fedora.
+set -e
+[ "$1" = configure ] || exit 0
+
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/phasma.conf || true
+systemctl enable phasma-update.timer > /dev/null 2>&1 || true
+systemctl --global enable phasma-update-notify.path phasma-update-notify.service > /dev/null 2>&1 || true
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl start phasma-update.timer || true
+fi
+
+fc-cache -f /usr/share/fonts/phasma > /dev/null || true
+
+# Démarrage (VR3) : les trois couches du fond par défaut, le thème par défaut, puis l'initramfs.
+# Sans image de fond trouvée, le thème garde le logo seul : l'installation n'échoue pas pour ça.
+theme=/usr/share/plymouth/themes/phasma
+cache=$(mktemp -d)
+if ! XDG_CACHE_HOME=$cache phasma-shell boot-theme "$theme" > /dev/null; then
+    echo "phasma : couches du démarrage non calculées (image de fond introuvable ?)" >&2
+fi
+rm -rf "$cache"
+update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
+    "$theme/phasma.plymouth" 150
+update-alternatives --set default.plymouth "$theme/phasma.plymouth"
+if command -v update-initramfs > /dev/null; then
+    update-initramfs -u || echo "phasma : initramfs pas refait, le démarrage PHASMA viendra au prochain" >&2
+fi
