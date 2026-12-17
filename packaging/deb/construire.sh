@@ -83,7 +83,7 @@ Maintainer: PHASMA <noreply@phasma.invalid>
 Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$p/usr" "$p/etc" | awk '{s+=$1} END {print s}')
-Depends: $shlibs, phasma-model (>= $model_version), plymouth, plymouth-label, fontconfig
+Depends: $shlibs, phasma-model (>= $model_version), plymouth, plymouth-label, fontconfig, unattended-upgrades
 Recommends: cosmic-session
 Homepage: https://github.com/TimotheSandt/phasma-linux
 Description: bureau PHASMA pour COSMIC

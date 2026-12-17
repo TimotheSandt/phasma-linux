@@ -45,6 +45,34 @@ echo "OK bureau de COSMIC détourné vers PHASMA, original gardé"
   || ko "thème de démarrage pas choisi"
 echo "OK minuteur des mises à jour, notification, thème de démarrage par défaut"
 
+# Mises à jour par apt (LNX-101) : le passage quotidien d'unattended-upgrades est coupé, le mode
+# proposé rafraîchit puis simule sans rien installer, le mode auto passe par unattended-upgrade.
+conf=$(apt-config dump)
+grep -qx 'APT::Periodic::Unattended-Upgrade "0";' <<<"$conf" || ko "unattended-upgrades encore quotidien"
+phasma-update --dry-run apply > "$debs/apply.txt"
+grep -qx "apt-get update -q" "$debs/apply.txt" && grep -qx "unattended-upgrade" "$debs/apply.txt" \
+  || { cat "$debs/apply.txt"; ko "plan de mise à jour"; }
+phasma-update set-mode prompt > /dev/null
+before=$(dpkg-query -W --showformat='${Package} ${Version}\n' | md5sum)
+phasma-update scheduled > "$debs/propose.txt" || { cat "$debs/propose.txt"; ko "mode proposé"; }
+[ "$(dpkg-query -W --showformat='${Package} ${Version}\n' | md5sum)" = "$before" ] || ko "le mode proposé a installé"
+if grep -q "disponible" "$debs/propose.txt"; then
+  [ -s /run/phasma/update-available ] || ko "marqueur de la notification absent"
+  echo "OK mode proposé : $(wc -l < /run/phasma/update-available) paquet(s) signalé(s), rien d'installé"
+else
+  grep -qx "système à jour" "$debs/propose.txt" || { cat "$debs/propose.txt"; ko "mode proposé"; }
+  echo "OK mode proposé : système à jour, rien d'installé"
+fi
+phasma-update set-mode auto > /dev/null
+# Accord de l'utilisateur (ce que lance la notification) : les mises à jour s'installent.
+pending() { apt-get -s -q dist-upgrade | grep -c '^Inst ' || true; }
+avant=$(pending)
+phasma-update apply > "$debs/apply-reel.txt" 2>&1 || { tail -20 "$debs/apply-reel.txt"; ko "phasma-update apply"; }
+apres=$(pending)
+[ "$avant" -eq 0 ] || [ "$apres" -lt "$avant" ] || ko "apply n'a rien installé ($avant puis $apres)"
+[ ! -e /run/phasma/update-available ] || ko "marqueur resté après apply"
+echo "OK apply : mises à jour installées par unattended-upgrade ($avant paquet(s) en attente, $apres après)"
+
 apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC pas rendu"
 [ ! -e /etc/systemd/system/timers.target.wants/phasma-update.timer ] || ko "minuteur resté actif"

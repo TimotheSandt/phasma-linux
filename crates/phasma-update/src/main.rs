@@ -108,7 +108,15 @@ impl Runner {
     fn run_all(&self, steps: &[Step]) -> Result<(), String> {
         phasma_update::run_steps(steps, |program, args| {
             if self.dry_run {
-                println!("{program} {}", args.join(" "));
+                println!(
+                    "{}",
+                    [program]
+                        .iter()
+                        .chain(args)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
                 return Ok(());
             }
             let status = Command::new(program)
