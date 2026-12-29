@@ -79,6 +79,8 @@ p=$work/phasma
 mkdir -p "$p/DEBIAN" "$p/usr/bin" "$p/usr/share/fonts/phasma" "$p/usr/share/doc/phasma"
 install -m 0755 "$bin/phasma-shell" "$bin/phasma-update" "$p/usr/bin/"
 cp -a image/system_files/. "$p/"
+# Clé publique du dépôt apt (LNX-103), nommée par /etc/apt/sources.list.d/phasma.sources.
+install -D -m 0644 packaging/apt/phasma-archive-keyring.asc "$p/usr/share/keyrings/phasma-archive-keyring.asc"
 bash image/fetch-fonts.sh image/fonts.sha256 "$p/usr/share/fonts/phasma" > /dev/null
 rsvg-convert -w 520 image/plymouth/phasma-m4.svg -o "$p/usr/share/plymouth/themes/phasma/logo.png"
 # Le bureau de COSMIC (cosmic-files-applet) est détourné vers le script PHASMA (Q-04) : le

@@ -1,0 +1,71 @@
+name: Dépôt apt
+
+# Publication des paquets (LNX-103, Q-12) dans le dépôt public TimotheSandt/phasma-apt, servi par
+# GitHub Pages (https://timothesandt.github.io/phasma-apt). Seulement pour une version (tag v*, posé
+# par Timothe sur main) ou à la main depuis main : jamais depuis une branche de travail.
+#
+# Secrets de ce dépôt :
+# - PHASMA_APT_SIGNING_KEY : clé privée GnuPG qui signe le dépôt (clé publique :
+#   packaging/apt/phasma-archive-keyring.asc, livrée par le paquet phasma) ;
+# - PHASMA_APT_DEPLOY_KEY : clé SSH de déploiement de phasma-apt, en écriture.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: depot-apt
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    permissions:
+      contents: read
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Outils
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends cargo rustc dpkg-dev librsvg2-bin libwayland-dev libxkbcommon-dev pkg-config git curl ca-certificates apt-utils gnupg openssh-client
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: phasma-linux
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE/phasma-linux"
+      - name: Modèle MiDaS en cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/phasma/models
+          key: phasma-models-midas-v2_1-small-2d8c6cb8-${{ hashFiles('phasma-linux/crates/phasma-depth/src/model.rs') }}
+      - name: Construire et tester les paquets
+        working-directory: phasma-linux
+        run: |
+          packaging/deb/construire.sh paquets
+          scripts/test-deb.sh paquets
+      - uses: actions/checkout@v4
+        with:
+          repository: TimotheSandt/phasma-apt
+          ssh-key: ${{ secrets.PHASMA_APT_DEPLOY_KEY }}
+          path: phasma-apt
+      - name: Publier et signer
+        env:
+          CLE: ${{ secrets.PHASMA_APT_SIGNING_KEY }}
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$CLE" | gpg --batch --quiet --import
+          cd phasma-linux
+          packaging/apt/publier.sh paquets ../phasma-apt
+          rm -rf "$GNUPGHOME"
+      - name: Pousser vers phasma-apt
+        working-directory: phasma-apt
+        run: |
+          git config user.name "phasma-apt[bot]"
+          git config user.email "noreply@phasma.invalid"
+          git add -A
+          git commit -q -m "Paquets de ${GITHUB_REF_NAME} (phasma-linux ${GITHUB_SHA::8})"
+          git push -q

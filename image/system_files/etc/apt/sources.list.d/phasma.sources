@@ -1,0 +1,7 @@
+# Dépôt apt de PHASMA (LNX-103) : paquets construits et signés par la CI de phasma-linux, publiés
+# sur GitHub Pages par le dépôt public phasma-apt. Les mises à jour de PHASMA arrivent par là.
+Types: deb
+URIs: https://timothesandt.github.io/phasma-apt
+Suites: resolute
+Components: main
+Signed-By: /usr/share/keyrings/phasma-archive-keyring.asc

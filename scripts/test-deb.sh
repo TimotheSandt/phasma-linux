@@ -21,6 +21,11 @@ apt-get update -q > /dev/null
 apt-get install -y -q --no-install-recommends "$debs"/phasma-model_*_all.deb "$debs"/phasma_*_amd64.deb \
   > "$debs/installation.log" 2>&1 || { tail -30 "$debs/installation.log"; ko "installation par apt"; }
 echo "OK installation par apt, dépendances comprises"
+# Source du dépôt PHASMA (LNX-103) posée ; retirée pour la suite, qui ne joint pas le vrai dépôt
+# (scripts/test-apt.sh teste un dépôt servi en local).
+[ -s /etc/apt/sources.list.d/phasma.sources ] && [ -s /usr/share/keyrings/phasma-archive-keyring.asc ] \
+  || ko "source du dépôt PHASMA"
+rm /etc/apt/sources.list.d/phasma.sources
 
 for f in /usr/bin/phasma-shell /usr/bin/phasma-update /usr/share/phasma/models/model-small.onnx \
   /usr/share/plymouth/themes/phasma/logo.png /usr/share/plymouth/themes/phasma/couche-2.png \

@@ -123,6 +123,8 @@ jobs:
         run: packaging/deb/construire.sh paquets
       - name: Installer, vérifier, désinstaller
         run: scripts/test-deb.sh paquets
+      - name: Dépôt apt signé, servi en local
+        run: scripts/test-apt.sh paquets
       - name: Paquets
         uses: actions/upload-artifact@v4
         with:
