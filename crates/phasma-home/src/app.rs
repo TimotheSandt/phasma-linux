@@ -1473,10 +1473,9 @@ impl HomeApp {
                 // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10, Q-11), au
                 // relâchement seulement : une app sélectionnée peut encore être glissée. Un clic
                 // qui ferme un menu ouvert ne compte pas (revue de Revuo sur #64).
-                let at = self
-                    .cursor
-                    .filter(|(s, _)| *s == id)
-                    .map_or(Point::ORIGIN, |(_, p)| p);
+                // Sans position connue sur cet écran, le premier mouvement fixera le point
+                // d'appui : un simple clic ne doit pas devenir un glisser (revue de Revuo sur #64).
+                let at = self.cursor.filter(|(s, _)| *s == id).map(|(_, p)| p);
                 let was_selected = self.menu.take().is_none()
                     && self
                         .selection

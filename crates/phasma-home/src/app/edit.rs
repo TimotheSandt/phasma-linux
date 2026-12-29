@@ -41,7 +41,8 @@ pub(super) struct Menu {
 pub(super) struct Press {
     pub surface: SurfaceId,
     pub app: String,
-    pub at: Point,
+    /// Point d'appui ; `None` tant que l'écran n'a pas donné la position du pointeur.
+    pub at: Option<Point>,
     /// L'app était déjà sélectionnée : relâchée sans glisser, elle s'ouvre (Q-11).
     pub was_selected: bool,
 }
@@ -198,6 +199,17 @@ impl HomeApp {
         });
     }
 
+    /// Page d'accueil que montre cet écran, ou rien s'il montre autre chose : une page d'état,
+    /// un état qui remplace l'accueil, la veille, le tableau de bord ou le lanceur.
+    fn shown_home_page(&self, surface: SurfaceId) -> Option<usize> {
+        let blocked = self.sleep.is_some()
+            || self.dashboard.is_some()
+            || self.launcher.is_some()
+            || self.replacing_state().is_some();
+        let s = self.surfaces.get(&surface)?;
+        (!blocked && s.left == 0).then_some(s.page)
+    }
+
     /// La sélection et le menu ne valent que pour ce qui était montré quand ils ont été faits
     /// (revue de Revuo sur #59) : une autre page sur leur écran (molette, points, bord, pages
     /// coupées), une page d'état, la veille, le tableau de bord ou le lanceur ouverts, ou une app qui n'est plus
@@ -208,17 +220,9 @@ impl HomeApp {
         if self.selection.is_none() && self.menu.is_none() {
             return;
         }
-        let blocked = self.sleep.is_some()
-            || self.dashboard.is_some()
-            || self.launcher.is_some()
-            || self.replacing_state().is_some();
         let installed = self.installed();
         let holds = |surface: SurfaceId, page: usize, app: Option<&str>| {
-            !blocked
-                && self
-                    .surfaces
-                    .get(&surface)
-                    .is_some_and(|s| s.page == page && s.left == 0)
+            self.shown_home_page(surface) == Some(page)
                 && app.is_none_or(|a| self.home.visible_apps(page, &installed).contains(&a))
         };
         let selection_ok = self.selection.as_ref().is_none_or(|(surface, app)| {
@@ -304,16 +308,24 @@ impl HomeApp {
     /// glissée.
     pub(super) fn app_drag_move(&mut self, surface: SurfaceId, p: Point) {
         if self.app_drag.is_none() {
-            let Some(press) = self.press.as_ref() else {
+            let Some(press) = self.press.as_mut() else {
                 return;
             };
-            if press.surface != surface || press.at.distance(p) < model::DRAG_START {
+            if press.surface != surface {
                 return;
             }
+            let Some(at) = press.at else {
+                press.at = Some(p);
+                return;
+            };
+            if at.distance(p) < model::DRAG_START {
+                return;
+            }
+            let app = press.app.clone();
             let from = self.page_of(surface).unwrap_or(self.home.home);
             self.menu = None;
             self.app_drag = Some(AppDrag {
-                app: press.app.clone(),
+                app,
                 from,
                 hover: None,
                 edge: model::EdgeHold::default(),
@@ -362,7 +374,9 @@ impl HomeApp {
             .map(|(id, _)| id)
             .filter(|id| self.surfaces.contains_key(id))
             .or(press.map(|p| p.surface));
-        let Some(to) = surface.and_then(|id| self.page_of(id)) else {
+        // Un écran qui ne montre pas l'accueil ne reçoit rien : l'app serait rangée sur une page
+        // invisible (revue de Revuo sur #64). Elle reste où elle était.
+        let Some(to) = surface.and_then(|id| self.shown_home_page(id)) else {
             return cosmic::app::Task::none();
         };
         let Some(apps) = self.home.pages.get(to).map(|p| p.apps.clone()) else {
