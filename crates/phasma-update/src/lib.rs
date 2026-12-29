@@ -225,9 +225,18 @@ pub fn apply_plan() -> Vec<Step> {
 /// Commande qui simule la mise à jour, pour savoir ce qui est disponible (mode `prompt`). C'est
 /// la simulation d'`unattended-upgrade` lui-même, qui fait la vraie mise à jour : la liste
 /// annoncée est celle qu'« Mettre à jour » installera (mêmes dépôts, rien de retiré, paquets
-/// retenus exclus), pas celle d'`apt-get dist-upgrade` (revue de Revuo sur #62). Root requis ; les
-/// paquets sont téléchargés d'avance dans le cache d'apt.
-pub const SIMULATE: (&str, &[&str]) = ("unattended-upgrade", &["--dry-run", "-v"]);
+/// retenus exclus), pas celle d'`apt-get dist-upgrade` (revue de Revuo sur #62). Mêmes réglages
+/// que [`Step::UpgradeNow`] : sur batterie aussi, sinon la simulation ne dirait rien. Root requis ;
+/// les paquets sont téléchargés d'avance dans le cache d'apt.
+pub const SIMULATE: (&str, &[&str]) = (
+    "env",
+    &[
+        "APT_CONFIG=/usr/share/phasma/mise-a-jour-demandee.conf",
+        "unattended-upgrade",
+        "--dry-run",
+        "-v",
+    ],
+);
 
 /// Lit la simulation ([`SIMULATE`]) : les paquets qui seraient mis à jour, triés ; vide si
 /// `unattended-upgrade` dit qu'il n'y a rien. `None` : sortie non reconnue (format changé, erreur
@@ -352,9 +361,11 @@ mod tests {
         assert_eq!(program, "unattended-upgrade");
         assert!(args.is_empty());
         let (sim_program, sim) = SIMULATE;
+        let (now_program, now) = Step::UpgradeNow.command();
         assert_eq!(
-            sim_program, program,
-            "même outil pour annoncer et pour installer"
+            (sim_program, &sim[..2]),
+            (now_program, now),
+            "même outil et mêmes réglages pour annoncer et pour installer"
         );
         assert!(
             sim.contains(&"--dry-run"),
