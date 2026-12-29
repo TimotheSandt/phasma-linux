@@ -217,6 +217,18 @@ impl HomeApp {
     /// sélectionnée. Chacun est jugé sur son propre écran : avec plusieurs écrans, un menu ouvert
     /// sur l'un ne touche pas la sélection faite sur l'autre.
     pub(super) fn drop_stale_edit(&mut self) {
+        // Appui ou glisser en cours sur un écran qui ne montre plus l'accueil (lanceur, veille,
+        // tableau de bord ouverts pendant l'appui, écran débranché) : son relâchement peut ne
+        // jamais arriver. L'appui est oublié, l'app glissée reste où elle était (revue de Revuo
+        // sur #69).
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|p| self.shown_home_page(p.surface).is_none())
+        {
+            self.press = None;
+            self.app_drag = None;
+        }
         if self.selection.is_none() && self.menu.is_none() {
             return;
         }
