@@ -71,9 +71,12 @@ jobs:
         run: |
           git config user.name "phasma-apt[bot]"
           git config user.email "noreply@phasma.invalid"
-          # Relance ou versions déjà publiées : le pool n'a pas bougé, et les index re-signés
-          # (seules la date et la signature changent) ne valent pas un commit.
-          if [ -z "$(git status --porcelain pool)" ]; then echo "rien à publier"; exit 0; fi
+          # Relance ou versions déjà publiées : seuls Release, InRelease et Release.gpg changent
+          # (date et signature), ce qui ne vaut pas un commit. Un paquet, un index Packages, la
+          # clé publique ou .nojekyll qui change, si (revue de Revuo sur #68).
+          if [ -z "$(git status --porcelain -- . ':(exclude)dists/*/Release' ':(exclude)dists/*/InRelease' ':(exclude)dists/*/Release.gpg')" ]; then
+            echo "rien à publier"; exit 0
+          fi
           git add -A
           git commit -q -m "Paquets de ${GITHUB_REF_NAME} (phasma-linux ${GITHUB_SHA::8})"
           git push -q
