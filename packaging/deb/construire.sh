@@ -2,7 +2,7 @@
 # Paquets Debian de PHASMA pour Pop!_OS 26.04 (LNX-100, jalon L10) :
 # - `phasma` (amd64) : phasma-shell, phasma-update, polices, thème de démarrage, services ;
 # - `phasma-model` (all) : le modèle de profondeur MiDaS (~66 Mo), dans un paquet à part pour
-#   ne pas le retélécharger à chaque mise à jour de PHASMA (sa version suit son empreinte).
+#   ne pas le retélécharger à chaque mise à jour de PHASMA (version 2.1-<révision>, croissante).
 # À lancer sur Ubuntu 26.04 (base de Pop!_OS 26.04), depuis la racine du dépôt, avec cargo,
 # dpkg-dev et librsvg2-bin : les dépendances des binaires sont calculées par dpkg-shlibdeps.
 #
@@ -35,8 +35,13 @@ m=$work/model
 mkdir -p "$m/DEBIAN" "$m/usr/share/phasma/models"
 # Téléchargé (ou repris du cache) par notre code, qui vérifie l'empreinte SHA-256.
 cp "$("$bin/phasma-shell" model)" "$m/usr/share/phasma/models/"
-sum=$(sha256sum "$m/usr/share/phasma/models/model-small.onnx" | cut -c1-8)
-model_version="2.1+$sum"
+# Version croissante du paquet du modèle (revue de Revuo sur #61 : une empreinte ne se trie pas).
+# Changer de modèle : nouvelle empreinte ici et révision + 1, sinon la construction s'arrête.
+model_revision=1
+model_sum=2d8c6cb8f415229d
+[ "$(sha256sum "$m/usr/share/phasma/models/model-small.onnx" | cut -c1-16)" = "$model_sum" ] \
+  || { echo "modèle inattendu : changer model_sum et model_revision" >&2; exit 1; }
+model_version="2.1-$model_revision"
 cat > "$m/DEBIAN/control" <<CTRL
 Package: phasma-model
 Version: $model_version
@@ -67,8 +72,8 @@ printf 'PHASMA\nLicence : voir https://github.com/TimotheSandt/phasma-linux\nPol
 for s in preinst postinst prerm postrm; do
   install -m 0755 "packaging/deb/phasma/$s" "$p/DEBIAN/$s"
 done
-# /etc n'est pas livré par le paquet (réglages de l'administrateur) : rien à déclarer en conffiles
-# sauf le lancement automatique du fond.
+# Tout ce que le paquet pose dans /etc est un fichier de configuration (conffiles) : dpkg garde
+# la version modifiée par l'administrateur lors d'une mise à jour.
 find "$p/etc" -type f | sed "s|^$p||" > "$p/DEBIAN/conffiles"
 
 mkdir -p "$work/shlib/debian"
@@ -83,7 +88,7 @@ Maintainer: PHASMA <noreply@phasma.invalid>
 Section: x11
 Priority: optional
 Installed-Size: $(du -sk "$p/usr" "$p/etc" | awk '{s+=$1} END {print s}')
-Depends: $shlibs, phasma-model (>= $model_version), plymouth, plymouth-label, fontconfig
+Depends: $shlibs, phasma-model (= $model_version), plymouth, plymouth-label, fontconfig
 Recommends: cosmic-session
 Homepage: https://github.com/TimotheSandt/phasma-linux
 Description: bureau PHASMA pour COSMIC
