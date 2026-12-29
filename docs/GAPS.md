@@ -19,5 +19,5 @@
   - `trigger.rs::kotlin_to_double` : `str::trim` de Rust enlève tous les espaces Unicode, `trim` de Java seulement les caractères ≤ U+0020 (utiliser `trim_matches(|c| c <= ' ')`) ;
   - `phasma-update` : `run_all` s'arrête à la première étape en échec (lancer toutes les étapes et réunir les erreurs, test avec un faux exécuteur) ; la déduplication du marqueur n'est pas testée (passer le chemin du marqueur en paramètre) ; `set-mode` n'écrit pas `/etc/phasma/updates.toml` de façon atomique ; documenter que le mode « proposée » ne met pas à jour les Flatpak avant l'accord ;
   - `install_verified` (`model.rs`) : pas de `sync_all` avant le renommage ; le modèle du système est reconnu à sa taille, sans recalcul du SHA-256 (choix assumé, à garder en tête) ;
-  - workflows : épingler les actions par SHA dans `image.yml` (`packages: write`) ; job `mention` de `claude-review.yml` en `contents: write`, `read` suffirait ;
+  - workflows : épingler les actions par SHA dans `image.yml` (`packages: write`) (`claude-review.yml` retiré le 2026-12-29 : revues par Revuo) ;
   - docs : harmoniser « Fait côté code » et « Partiel » dans MILESTONES/FEATURES.
