@@ -27,7 +27,7 @@ fn ball(img: &RgbImage) -> Option<(f32, f32)> {
             n += 1.0;
         }
     }
-    (n > 100.0).then(|| (sx / n, sy / n))
+    (n > 100.0).then_some((sx / n, sy / n))
 }
 
 fn parallax(paths: &[&str]) -> Result<(), String> {
