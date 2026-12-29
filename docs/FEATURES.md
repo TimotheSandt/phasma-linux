@@ -31,3 +31,4 @@
 | LNX-100 | Paquets Debian `phasma` et `phasma-model` pour Pop!_OS 26.04, installés par apt | L10 | Partiel (construits et installés en CI sur Ubuntu 26.04 ; pas encore sur un vrai Pop!_OS, G-27) |
 | LNX-101 | Mises à jour par apt (auto, proposée, manuelle) au lieu de bootc, sans Flatpak | L10 | Partiel (testé en CI sur Ubuntu 26.04 ; pas encore sur un vrai Pop!_OS, G-27) |
 | LNX-102 | ISO d'installation : Pop!_OS 26.04 avec PHASMA, sans Flatpak | L10 | Partiel (construite et démarrée dans une VM ; installation complète à faire, G-28) |
+| LNX-103 | Dépôt apt public et signé `phasma-apt` (GitHub Pages), source et clé livrées par le paquet `phasma` | L10 | Partiel (publication, signature, installation et mise à jour testées avec un dépôt servi en local ; première vraie publication à faire, G-29) |

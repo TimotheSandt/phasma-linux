@@ -8,7 +8,7 @@
 - `crates/phasma-net` : appels d'API des widgets (réseau local refusé sans accord, pas de redirection, aucun secret dans les messages).
 - `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3`).
 - `crates/phasma-theme` : le style appliqué à COSMIC (thème, puis barre et dock), réglages d'avant gardés et remis à l'identique.
-- `image/` : fichiers du système (`system_files/`), polices, logo du démarrage, posés par les paquets Debian (`packaging/deb/`, LNX-100). `packaging/iso/` : ISO de Pop!_OS 26.04 avec PHASMA et sans Flatpak (LNX-102).
+- `image/` : fichiers du système (`system_files/`), polices, logo du démarrage, posés par les paquets Debian (`packaging/deb/`, LNX-100). `packaging/apt/` : dépôt apt public `TimotheSandt/phasma-apt` (GitHub Pages), publié et signé par `apt.yml` au tag `v*` (LNX-103). `packaging/iso/` : ISO de Pop!_OS 26.04 avec PHASMA et sans Flatpak (LNX-102).
 
 ## À lire avant de travailler
 1. `docs/STATUS.md` (ce qui est prouvé), `docs/GAPS.md`, `docs/QUESTIONS.md`.
@@ -51,6 +51,7 @@ scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accuei
 packaging/deb/construire.sh /tmp/paquets   # paquets phasma, phasma-model, phasma-sans-flatpak (sur Ubuntu 26.04 ou Pop!_OS 26.04, ou dans docker run ubuntu:26.04)
 scripts/test-deb.sh /tmp/paquets   # en root sur un Ubuntu 26.04 jetable : installation, mises à jour par apt, désinstallation
 sudo packaging/iso/construire.sh pop-os_26.04.iso /tmp/paquets phasma-linux.iso   # ISO PHASMA (squashfs-tools, xorriso, réseau)
+scripts/test-apt.sh /tmp/paquets   # dépôt apt : en root sur Ubuntu 26.04 jetable (docker run ubuntu:26.04)
 scripts/test-iso-vm.sh phasma-linux.iso /tmp/iso   # démarre l'ISO dans une VM (KVM, OVMF)
 gh workflow run iso.yml   # ISO d'installation en CI (artefact du run)
 ```
