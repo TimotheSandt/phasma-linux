@@ -1,0 +1,7 @@
+#!/bin/sh
+# Met de côté le bureau d'origine de COSMIC avant que le paquet ne pose son lien (Q-04).
+set -e
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    dpkg-divert --package phasma --add --rename \
+        --divert /usr/bin/cosmic-files-applet.cosmic /usr/bin/cosmic-files-applet
+fi

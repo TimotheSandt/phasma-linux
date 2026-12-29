@@ -1,11 +1,12 @@
 #!/bin/sh
 # Bureau PHASMA (Q-04). cosmic-session lance « cosmic-files-applet » pour le bureau (icônes du
-# dossier Bureau) ; dans l'image, ce nom pointe ici et c'est la page d'accueil PHASMA qui
-# s'affiche. Elle reprend aussi le service « Afficher dans le dossier » (FileManager1).
+# dossier Bureau) ; le paquet phasma met l'original de côté (dpkg-divert, en
+# cosmic-files-applet.cosmic) et fait pointer ce nom ici : la page d'accueil PHASMA s'affiche.
+# Elle reprend aussi le service « Afficher dans le dossier » (FileManager1).
 # Pour retrouver le bureau d'origine de COSMIC : créer ~/.config/phasma/bureau-cosmic (fichier
 # vide), puis fermer et rouvrir la session.
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 if [ -e "$config/phasma/bureau-cosmic" ]; then
-    exec /usr/libexec/phasma/cosmic-files-applet "$@"
+    exec /usr/bin/cosmic-files-applet.cosmic "$@"
 fi
 exec /usr/bin/phasma-shell home

@@ -93,3 +93,38 @@ jobs:
         with:
           name: phasma-depth-demo
           path: ${{ runner.temp }}/demo
+
+  # Paquets Debian pour Pop!_OS 26.04 (LNX-100), construits et installés sur Ubuntu 26.04 (sa base).
+  paquets:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Outils de construction
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends cargo rustc dpkg-dev librsvg2-bin libwayland-dev libxkbcommon-dev pkg-config git curl ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Toute l'histoire : la version du paquet vient de `git describe`.
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ubuntu-26.04-release
+      - name: Modèle MiDaS en cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/phasma/models
+          key: phasma-models-midas-v2_1-small-2d8c6cb8-${{ hashFiles('crates/phasma-depth/src/model.rs') }}
+      - name: Construire les paquets
+        run: packaging/deb/construire.sh paquets
+      - name: Installer, vérifier, désinstaller
+        run: scripts/test-deb.sh paquets
+      - name: Paquets
+        uses: actions/upload-artifact@v4
+        with:
+          name: phasma-deb
+          path: paquets/*.deb
