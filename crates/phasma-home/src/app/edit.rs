@@ -149,8 +149,11 @@ impl HomeApp {
             .padding(8)
             .width(Length::Fixed(MENU_WIDTH))
             .class(cosmic::theme::Container::custom(move |_| panel));
-        // Un clic dans le menu ne doit pas atteindre le fond (qui le fermerait).
-        let boxed = widget::mouse_area(boxed).on_press(Message::Ignore);
+        // Un clic dans le menu ne doit pas atteindre le fond (qui le fermerait), ni un clic
+        // droit (qui rouvrirait un menu du fond à sa place ; revue de Revuo sur #59).
+        let boxed = widget::mouse_area(boxed)
+            .on_press(Message::Ignore)
+            .on_right_press(Message::Ignore);
         let placed = container(boxed)
             .padding([y, 0.0, 0.0, x])
             .width(Length::Fill)
