@@ -41,15 +41,22 @@ jobs:
           sudo docker image prune -af > /dev/null
           df -h /
 
+      - name: Polices en cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/phasma/fonts
+          key: phasma-fonts-${{ hashFiles('image/fonts.sha256') }}
+
       - name: Paquets PHASMA (Ubuntu 26.04, base de Pop!_OS 26.04)
         run: |
-          docker run --rm -v "$PWD":/src -w /src ubuntu:26.04 bash -ec '
+          mkdir -p ~/.cache/phasma/fonts
+          docker run --rm -v "$PWD":/src -v "$HOME/.cache/phasma/fonts":/root/.cache/phasma/fonts -w /src ubuntu:26.04 bash -ec '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q > /dev/null
             apt-get install -y -q --no-install-recommends cargo rustc dpkg-dev librsvg2-bin libwayland-dev libxkbcommon-dev pkg-config git curl ca-certificates > /dev/null
             git config --global --add safe.directory /src
             packaging/deb/construire.sh paquets
-            chown -R '"$(id -u):$(id -g)"' paquets target'
+            chown -R '"$(id -u):$(id -g)"' paquets target /root/.cache/phasma/fonts'
           ls -l paquets
 
       - name: ISO de Pop!_OS
