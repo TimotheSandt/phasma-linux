@@ -42,6 +42,11 @@ jobs:
         with:
           path: ~/.cache/phasma/models
           key: phasma-models-midas-v2_1-small-2d8c6cb8-${{ hashFiles('phasma-linux/crates/phasma-depth/src/model.rs') }}
+      - name: Polices en cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/phasma/fonts
+          key: phasma-fonts-${{ hashFiles('phasma-linux/image/fonts.sha256') }}
       - name: Construire et tester les paquets
         working-directory: phasma-linux
         run: |
