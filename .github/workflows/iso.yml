@@ -56,7 +56,7 @@ jobs:
             apt-get install -y -q --no-install-recommends cargo rustc dpkg-dev librsvg2-bin libwayland-dev libxkbcommon-dev pkg-config git curl ca-certificates > /dev/null
             git config --global --add safe.directory /src
             packaging/deb/construire.sh paquets
-            chown -R '"$(id -u):$(id -g)"' paquets target /root/.cache/phasma/fonts'
+            chown -R '"$(id -u):$(id -g)"' paquets target; chown -R '"$(id -u):$(id -g)"' /root/.cache/phasma/fonts || true'
           ls -l paquets
 
       - name: ISO de Pop!_OS

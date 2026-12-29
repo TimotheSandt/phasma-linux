@@ -29,7 +29,12 @@ mkdir -p "$repo/pool/main"
 for deb in "$debs"/*.deb; do
   nom=$(dpkg-deb -f "$deb" Package)
   mkdir -p "$repo/pool/main/$nom"
-  [ -e "$repo/pool/main/$nom/${deb##*/}" ] || cp "$deb" "$repo/pool/main/$nom/"
+  publie="$repo/pool/main/$nom/${deb##*/}"
+  if [ ! -e "$publie" ]; then
+    cp "$deb" "$repo/pool/main/$nom/"
+  elif ! cmp -s "$deb" "$publie"; then
+    echo "déjà publié, gardé tel quel : ${deb##*/}" >&2
+  fi
 done
 
 # Les plus anciennes versions de chaque paquet partent (ordre des versions de dpkg).
