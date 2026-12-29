@@ -148,9 +148,9 @@ struct HomeApp {
     cursor: Option<(SurfaceId, Point)>,
     /// App sélectionnée d'un clic sur un écran de l'accueil (LNX-92).
     selection: Option<(SurfaceId, String)>,
-    /// Page montrée sur l'écran de la sélection ou du menu quand ils ont été faits : s'il en
-    /// montre une autre, ils ne valent plus (`drop_stale_edit`).
-    edit_page: Option<(SurfaceId, usize)>,
+    /// Page montrée sur l'écran de la sélection quand elle a été faite : s'il en montre une
+    /// autre, elle ne vaut plus (`drop_stale_edit`). Le menu garde la sienne (`Menu::page`).
+    selection_page: Option<usize>,
     /// Menu du clic droit ouvert (LNX-92).
     menu: Option<edit::Menu>,
     /// Tableau de bord ouvert (WD4).
@@ -840,7 +840,7 @@ impl cosmic::Application for HomeApp {
             drag: None,
             cursor: None,
             selection: None,
-            edit_page: None,
+            selection_page: None,
             menu: None,
             dashboard: None,
             sleep: None,
@@ -1452,7 +1452,7 @@ impl HomeApp {
                     .as_ref()
                     .is_some_and(|(s, a)| *s == id && *a == app);
                 self.selection = Some((id, app.clone()));
-                self.edit_page = self.page_of(id).map(|p| (id, p));
+                self.selection_page = self.page_of(id);
                 if again {
                     return self.handle(Message::Launch(app));
                 }
