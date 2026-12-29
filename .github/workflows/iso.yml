@@ -7,8 +7,10 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  # Sur une PR, seulement quand la construction de l'ISO change (revue de Revuo sur #63 : 3 Go
+  # téléchargés et une VM à chaque fois). Les paquets ont leur propre test dans ci.yml.
   pull_request:
-    paths: [".github/workflows/iso.yml", "packaging/**"]
+    paths: [".github/workflows/iso.yml", "packaging/iso/**", "scripts/test-iso-vm.sh"]
 
 concurrency:
   group: iso-${{ github.ref }}
