@@ -83,6 +83,20 @@ grep -qx "système à jour" "$debs/propose-apres.txt" && [ ! -e /run/phasma/upda
   || { cat "$debs/propose-apres.txt"; ko "mises à jour encore annoncées après apply"; }
 phasma-update set-mode auto > /dev/null
 echo "OK après apply, le mode proposé n'annonce plus rien"
+# Mise à jour (le même paquet réinstallé, revue de Revuo sur #61) : le détournement déjà en place
+# tient, et un autre thème de démarrage choisi par l'utilisateur n'est pas écrasé.
+autre=/usr/share/plymouth/themes/autre/autre.plymouth
+mkdir -p "${autre%/*}" && printf '[Plymouth Theme]\nName=autre\n' > "$autre"
+update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$autre" 10 \
+  > /dev/null
+update-alternatives --set default.plymouth "$autre" > /dev/null
+apt-get install -y -q --reinstall "$debs"/phasma_*_amd64.deb > "$debs/mise-a-jour.log" 2>&1 \
+  || { tail -30 "$debs/mise-a-jour.log"; ko "mise à jour (réinstallation)"; }
+[ "$(readlink /usr/bin/cosmic-files-applet)" = /usr/libexec/phasma/bureau ] || ko "bureau après mise à jour"
+[ "$(/usr/bin/cosmic-files-applet.cosmic)" = bureau-cosmic ] || ko "bureau d'origine perdu à la mise à jour"
+[ "$(readlink -f /etc/alternatives/default.plymouth)" = "$autre" ] \
+  || ko "thème choisi par l'utilisateur écrasé par la mise à jour"
+echo "OK mise à jour : détournement gardé, thème de démarrage de l'utilisateur respecté"
 
 apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC pas rendu"
@@ -90,3 +104,9 @@ apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(readlink -f /etc/alternatives/default.plymouth)" != /usr/share/plymouth/themes/phasma/phasma.plymouth ] \
   || ko "thème de démarrage resté"
 echo "OK désinstallation : bureau de COSMIC rendu, minuteur et thème retirés"
+
+apt-get purge -y -q phasma > /dev/null 2>&1 || ko "purge"
+[ ! -e /usr/share/plymouth/themes/phasma ] && [ ! -e /var/lib/phasma ] || ko "fichiers restés après la purge"
+! dpkg-divert --list | grep -q cosmic-files-applet || ko "détournement resté après la purge"
+[ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC après la purge"
+echo "OK purge : thème, état et détournement retirés"
