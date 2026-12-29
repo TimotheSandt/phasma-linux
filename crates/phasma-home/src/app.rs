@@ -148,9 +148,9 @@ struct HomeApp {
     cursor: Option<(SurfaceId, Point)>,
     /// App sélectionnée d'un clic sur un écran de l'accueil (LNX-92).
     selection: Option<(SurfaceId, String)>,
-    /// Page montrée sur l'écran de la sélection ou du menu quand ils ont été faits : s'il en
-    /// montre une autre, ils ne valent plus (`drop_stale_edit`).
-    edit_page: Option<(SurfaceId, usize)>,
+    /// Page montrée sur l'écran de la sélection quand elle a été faite : s'il en montre une
+    /// autre, elle ne vaut plus (`drop_stale_edit`). Le menu garde la sienne (`Menu::page`).
+    selection_page: Option<usize>,
     /// Menu du clic droit ouvert (LNX-92).
     menu: Option<edit::Menu>,
     /// Bouton tenu sur une app, et app glissée (LNX-93).
@@ -848,7 +848,7 @@ impl cosmic::Application for HomeApp {
             drag: None,
             cursor: None,
             selection: None,
-            edit_page: None,
+            selection_page: None,
             menu: None,
             press: None,
             app_drag: None,
@@ -1470,17 +1470,18 @@ impl HomeApp {
             Message::LauncherAddHome(_) if self.launcher_leaving() => {}
             Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::Select(id, app) => {
-                self.menu = None;
                 // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10, Q-11), au
-                // relâchement seulement : une app sélectionnée peut encore être glissée.
+                // relâchement seulement : une app sélectionnée peut encore être glissée. Un clic
+                // qui ferme un menu ouvert ne compte pas (revue de Revuo sur #64).
                 let at = self
                     .cursor
                     .filter(|(s, _)| *s == id)
                     .map_or(Point::ORIGIN, |(_, p)| p);
-                let was_selected = self
-                    .selection
-                    .as_ref()
-                    .is_some_and(|(s, a)| *s == id && *a == app);
+                let was_selected = self.menu.take().is_none()
+                    && self
+                        .selection
+                        .as_ref()
+                        .is_some_and(|(s, a)| *s == id && *a == app);
                 self.press = Some(edit::Press {
                     surface: id,
                     app: app.clone(),
@@ -1488,7 +1489,7 @@ impl HomeApp {
                     was_selected,
                 });
                 self.selection = Some((id, app));
-                self.edit_page = self.page_of(id).map(|p| (id, p));
+                self.selection_page = self.page_of(id);
             }
             Message::AppHover(app) => {
                 if let Some(d) = self.app_drag.as_mut() {

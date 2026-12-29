@@ -30,6 +30,8 @@ pub(super) enum Target {
 #[derive(Debug, Clone)]
 pub(super) struct Menu {
     pub surface: SurfaceId,
+    /// Page montrée sur cet écran à l'ouverture : le menu ne vaut que pour elle.
+    pub page: usize,
     pub at: Point,
     pub target: Target,
 }
@@ -180,44 +182,59 @@ impl HomeApp {
         {
             return;
         }
+        let page = self.page_of(surface).unwrap_or(self.home.home);
         if let Target::App(app) = &target {
             self.selection = Some((surface, app.clone()));
+            self.selection_page = Some(page);
         }
         self.menu = Some(Menu {
             surface,
+            page,
             at,
             target,
         });
-        self.edit_page = self.page_of(surface).map(|p| (surface, p));
     }
 
     /// La sélection et le menu ne valent que pour ce qui était montré quand ils ont été faits
-    /// (revue de Revuo sur #59) : une autre page (molette, points, bord, pages coupées), une page
-    /// d'état, la veille ou le tableau de bord ouverts, ou une app qui n'est plus sur la page, les
-    /// effacent. Sans ça, Suppr retirerait l'app de la page montrée, pas de celle sélectionnée.
+    /// (revue de Revuo sur #59) : une autre page sur leur écran (molette, points, bord, pages
+    /// coupées), une page d'état, la veille, le tableau de bord ou le lanceur ouverts, ou une app qui n'est plus
+    /// sur la page, les effacent. Sans ça, Suppr retirerait l'app de la page montrée, pas de celle
+    /// sélectionnée. Chacun est jugé sur son propre écran : avec plusieurs écrans, un menu ouvert
+    /// sur l'un ne touche pas la sélection faite sur l'autre.
     pub(super) fn drop_stale_edit(&mut self) {
         if self.selection.is_none() && self.menu.is_none() {
             return;
         }
-        let shown = self.edit_page.and_then(|(surface, page)| {
-            let s = self.surfaces.get(&surface)?;
-            (s.page == page && s.left == 0 && self.replacing_state().is_none()).then_some(page)
-        });
-        let app_there = |app: &str| {
-            shown.is_some_and(|page| {
-                self.home
-                    .visible_apps(page, &self.installed())
-                    .contains(&app)
-            })
-        };
-        let stale = shown.is_none()
-            || self.sleep.is_some()
+        let blocked = self.sleep.is_some()
             || self.dashboard.is_some()
-            || self.selection.as_ref().is_some_and(|(_, a)| !app_there(a));
-        if stale {
+            || self.launcher.is_some()
+            || self.replacing_state().is_some();
+        let installed = self.installed();
+        let holds = |surface: SurfaceId, page: usize, app: Option<&str>| {
+            !blocked
+                && self
+                    .surfaces
+                    .get(&surface)
+                    .is_some_and(|s| s.page == page && s.left == 0)
+                && app.is_none_or(|a| self.home.visible_apps(page, &installed).contains(&a))
+        };
+        let selection_ok = self.selection.as_ref().is_none_or(|(surface, app)| {
+            self.selection_page
+                .is_some_and(|page| holds(*surface, page, Some(app)))
+        });
+        let menu_ok = self.menu.as_ref().is_none_or(|m| {
+            let app = match &m.target {
+                Target::App(a) => Some(a.as_str()),
+                Target::Desk => None,
+            };
+            holds(m.surface, m.page, app)
+        });
+        if !selection_ok {
             self.selection = None;
+            self.selection_page = None;
+        }
+        if !menu_ok {
             self.menu = None;
-            self.edit_page = None;
         }
     }
 
@@ -333,9 +350,7 @@ impl HomeApp {
         let Some(d) = self.app_drag.take() else {
             // Simple clic, sans glisser, sur l'app déjà sélectionnée : elle s'ouvre (Q-11).
             return match press {
-                Some(p) if p.was_selected && self.menu.is_none() => {
-                    self.handle(Message::Launch(p.app))
-                }
+                Some(p) if p.was_selected => self.handle(Message::Launch(p.app)),
                 _ => cosmic::app::Task::none(),
             };
         };
@@ -363,7 +378,7 @@ impl HomeApp {
         }
         if let Some(id) = surface {
             self.selection = Some((id, d.app));
-            self.edit_page = Some((id, to));
+            self.selection_page = Some(to);
         }
         cosmic::app::Task::none()
     }

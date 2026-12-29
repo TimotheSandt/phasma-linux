@@ -162,7 +162,8 @@ echo "OK lanceur : clic droit sur Témoin b, ajouté à la page 1 sans le lancer
 # Édition directe (LNX-92). Un clic sur le fond désélectionne ; un clic sélectionne Témoin a
 # sans le lancer, un second clic sur l'app sélectionnée la lance ; clic droit, « Vers la page
 # suivante » : elle passe à la page 2.
-echo "640 400" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
+# Le lanceur ouvert a effacé la sélection laissée par les doubles clics de l'étape 3 bis.
+echo "640 400" >&3; sleep 0.3; echo "645 405" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
 rm -f "$run/lance-a"
 echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5; grim "$out/selection.png"
 [ ! -f "$run/lance-a" ] || { echo "KO un simple clic a lancé l'app"; exit 1; }
@@ -171,6 +172,11 @@ echo "clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-a" ] && break; sleep 0.25; done
 [ -f "$run/lance-a" ] || { echo "KO un clic sur l'app sélectionnée ne l'a pas lancée"; exit 1; }
 echo "OK un clic sur l'app sélectionnée la lance"
+# Un clic qui ferme le menu de l'app ne la lance pas (revue de Revuo sur #64).
+rm -f "$run/lance-a"
+echo "clic-droit" >&3; sleep 1; echo "clic" >&3; sleep 1.5
+[ ! -f "$run/lance-a" ] || { echo "KO un clic qui ferme le menu a lancé l'app"; exit 1; }
+echo "OK un clic qui ferme le menu de l'app ne la lance pas"
 echo "clic-droit" >&3; sleep 1; grim "$out/menu-app.png"
 echo "140 214" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO déplacement par le menu"; cat "$pages_file"; exit 1; }
