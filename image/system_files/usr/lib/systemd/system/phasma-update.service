@@ -3,10 +3,10 @@ Description=PHASMA : mise à jour selon le mode choisi (auto, proposée, manuell
 Documentation=https://github.com/TimotheSandt/phasma-linux
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=/run/ostree-booted
 
 [Service]
 Type=oneshot
+Environment=DEBIAN_FRONTEND=noninteractive
 ExecStart=/usr/bin/phasma-update scheduled
 Nice=10
 IOSchedulingClass=idle

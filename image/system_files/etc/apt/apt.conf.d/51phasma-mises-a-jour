@@ -1,0 +1,21 @@
+// Mises à jour de PHASMA (LNX-101) : c'est phasma-update qui décide quand installer, selon le
+// mode choisi (auto, prompt, manual ; « sudo phasma-update set-mode »). Le passage quotidien
+// d'unattended-upgrades est donc coupé, sinon le mode « proposée » ou « manuelle » installerait
+// quand même.
+APT::Periodic::Unattended-Upgrade "0";
+
+// Dépôts suivis : Ubuntu (version, mises à jour, sécurité), Pop!_OS, System76 et PHASMA. Pas les
+// dépôts tiers ajoutés ensuite (PPA, logiciels) : leurs paquets s'installeraient en root sans
+// question (revue de Revuo sur #63) ; ils se mettent à jour par apt, à la main.
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Ubuntu,archive=${distro_codename}";
+  "origin=Ubuntu,archive=${distro_codename}-updates";
+  "origin=Ubuntu,archive=${distro_codename}-security";
+  "origin=pop-os-release";
+  "origin=system76";
+  "origin=PHASMA";
+};
+// Jamais de redémarrage imposé : la notification le propose.
+Unattended-Upgrade::Automatic-Reboot "false";
+// Pas d'option de dpkg ici : ce fichier vaut pour tout apt. unattended-upgrade laisse de côté,
+// sans question, un paquet dont un fichier de configuration modifié changerait (revue de #62).

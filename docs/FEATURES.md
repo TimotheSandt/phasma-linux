@@ -29,3 +29,4 @@
 | LNX-79 | Animations des surfaces PHASMA MB1 à MB5, cadre des apps PHASMA FE2 et FE4 | L7 | Partiel (ouverture et fermeture du lanceur et du tableau de bord, et cadres de l'éditeur, testés sous sway ; pas encore vus sous COSMIC, G-26) |
 | LNX-90 | Pages d'accueil en option, coupées par défaut : la page d'accueil seule, les Screen States jouent le rôle des autres (retours de l'ISO) | L9 | Partiel (`paged` dans `pages.toml`, `phasma-shell pages on|off`, testé sous sway ; pas encore vu sous COSMIC) |
 | LNX-100 | Paquets Debian `phasma` et `phasma-model` pour Pop!_OS 26.04, installés par apt | L10 | Partiel (construits et installés en CI sur Ubuntu 26.04 ; pas encore sur un vrai Pop!_OS, G-27) |
+| LNX-101 | Mises à jour par apt (auto, proposée, manuelle) au lieu de bootc, sans Flatpak | L10 | Partiel (testé en CI sur Ubuntu 26.04 ; pas encore sur un vrai Pop!_OS, G-27) |
