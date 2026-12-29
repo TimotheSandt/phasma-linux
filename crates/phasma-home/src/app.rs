@@ -153,6 +153,9 @@ struct HomeApp {
     selection_page: Option<usize>,
     /// Menu du clic droit ouvert (LNX-92).
     menu: Option<edit::Menu>,
+    /// Bouton tenu sur une app, et app glissée (LNX-93).
+    press: Option<edit::Press>,
+    app_drag: Option<edit::AppDrag>,
     /// Tableau de bord ouvert (WD4).
     dashboard: Option<SurfaceId>,
     /// Veille montrée (VR2), et ses contours déjà prêts.
@@ -218,6 +221,11 @@ enum Message {
     OpenMenu(SurfaceId, edit::Target),
     MenuPick(model::MenuItem),
     EditKey(edit::EditKey),
+    /// Glisser une app (LNX-93) : app survolée, quittée, bouton relâché, attente au bord.
+    AppHover(Option<String>),
+    AppHoverEnd(String),
+    AppDrop,
+    AppDragTick,
     LauncherCategory(Option<phasma_core::launcher::Category>),
     LauncherKey(SurfaceId, launcher::Key),
     /// Clic arrêté (dans le lanceur, pour ne pas le fermer).
@@ -842,6 +850,8 @@ impl cosmic::Application for HomeApp {
             selection: None,
             selection_page: None,
             menu: None,
+            press: None,
+            app_drag: None,
             dashboard: None,
             sleep: None,
             contour_cache: None,
@@ -918,6 +928,21 @@ impl cosmic::Application for HomeApp {
                 }
                 _ => None,
             }));
+        }
+        // Toujours à l'écoute : un clic arrive avec son relâchement dans la même image, avant
+        // qu'un abonnement ouvert par l'appui ne soit en place.
+        {
+            subs.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                    Some(Message::AppDrop)
+                }
+                _ => None,
+            }));
+        }
+        if self.app_drag.is_some() {
+            subs.push(
+                cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::AppDragTick),
+            );
         }
         if self.drag.is_some() {
             subs.push(event::listen_with(|event, _, _| match event {
@@ -1356,6 +1381,7 @@ impl HomeApp {
             Message::Cursor(id, p) => {
                 self.cursor = Some((id, p));
                 self.drag_move(id, p);
+                self.app_drag_move(id, p);
                 if let Some(s) = self.surfaces.get(&id)
                     && s.size.width > 0.0
                 {
@@ -1444,19 +1470,40 @@ impl HomeApp {
             Message::LauncherAddHome(_) if self.launcher_leaving() => {}
             Message::LauncherAddHome(app) => self.add_from_launcher(&app),
             Message::Select(id, app) => {
-                self.menu = None;
-                // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10) : le double
-                // clic en est le cas courant.
-                let again = self
-                    .selection
-                    .as_ref()
-                    .is_some_and(|(s, a)| *s == id && *a == app);
-                self.selection = Some((id, app.clone()));
+                // Un clic sur l'app déjà sélectionnée l'ouvre (Timothe, 2026-12-10, Q-11), au
+                // relâchement seulement : une app sélectionnée peut encore être glissée. Un clic
+                // qui ferme un menu ouvert ne compte pas (revue de Revuo sur #64).
+                // Sans position connue sur cet écran, le premier mouvement fixera le point
+                // d'appui : un simple clic ne doit pas devenir un glisser (revue de Revuo sur #64).
+                let at = self.cursor.filter(|(s, _)| *s == id).map(|(_, p)| p);
+                let was_selected = self.menu.take().is_none()
+                    && self
+                        .selection
+                        .as_ref()
+                        .is_some_and(|(s, a)| *s == id && *a == app);
+                self.press = Some(edit::Press {
+                    surface: id,
+                    app: app.clone(),
+                    at,
+                    was_selected,
+                });
+                self.selection = Some((id, app));
                 self.selection_page = self.page_of(id);
-                if again {
-                    return self.handle(Message::Launch(app));
+            }
+            Message::AppHover(app) => {
+                if let Some(d) = self.app_drag.as_mut() {
+                    d.hover = app;
                 }
             }
+            Message::AppHoverEnd(app) => {
+                if let Some(d) = self.app_drag.as_mut()
+                    && d.hover.as_deref() == Some(app.as_str())
+                {
+                    d.hover = None;
+                }
+            }
+            Message::AppDrop => return self.app_drop(),
+            Message::AppDragTick => self.app_drag_tick(),
             Message::Deselect => {
                 self.menu = None;
                 self.selection = None;

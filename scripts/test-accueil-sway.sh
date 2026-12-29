@@ -162,7 +162,8 @@ echo "OK lanceur : clic droit sur Témoin b, ajouté à la page 1 sans le lancer
 # Édition directe (LNX-92). Un clic sur le fond désélectionne ; un clic sélectionne Témoin a
 # sans le lancer, un second clic sur l'app sélectionnée la lance ; clic droit, « Vers la page
 # suivante » : elle passe à la page 2.
-echo "640 400" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
+# Le lanceur ouvert a effacé la sélection laissée par les doubles clics de l'étape 3 bis.
+echo "640 400" >&3; sleep 0.3; echo "645 405" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
 rm -f "$run/lance-a"
 echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5; grim "$out/selection.png"
 [ ! -f "$run/lance-a" ] || { echo "KO un simple clic a lancé l'app"; exit 1; }
@@ -171,6 +172,16 @@ echo "clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-a" ] && break; sleep 0.25; done
 [ -f "$run/lance-a" ] || { echo "KO un clic sur l'app sélectionnée ne l'a pas lancée"; exit 1; }
 echo "OK un clic sur l'app sélectionnée la lance"
+# Un clic sur l'app, hors de son menu ouvert, ferme le menu sans la lancer (revue de Revuo sur
+# #64). Le menu s'ouvre sous le pointeur, vers la droite et le bas : on clique au-dessus à gauche,
+# toujours sur la tuile, puis le pointeur revient pour l'étape suivante.
+rm -f "$run/lance-a"
+echo "clic-droit" >&3; sleep 1; grim "$out/menu-app-ouvert.png"
+echo "70 104" >&3; sleep 0.3; echo "72 106" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5
+grim "$out/menu-ferme.png"
+[ ! -f "$run/lance-a" ] || { echo "KO un clic qui ferme le menu a lancé l'app"; exit 1; }
+echo "OK un clic qui ferme le menu de l'app ne la lance pas"
+echo "82 118" >&3; sleep 0.3
 echo "clic-droit" >&3; sleep 1; grim "$out/menu-app.png"
 echo "140 214" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO déplacement par le menu"; cat "$pages_file"; exit 1; }
@@ -220,6 +231,32 @@ pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
 assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-a"]], pages
 PY
 echo "OK Suppr : Témoin b sélectionné puis retiré de la page 2 (montrée après « Retirer la page »)"
+# Glisser une app (LNX-93). Page 2 : Témoin a puis Témoin b ; b glissée sur a passe devant.
+"$target/phasma-shell" pages add 2 temoin-b > /dev/null; sleep 3
+glisse() { # glisse <x y de départ> <x y>… : bouton tenu, pointeur déplacé par étapes, relâché
+  echo "$1" >&3; sleep 0.3; echo "appui" >&3; sleep 0.3; shift
+  for p in "$@"; do echo "$p" >&3; sleep 0.25; done
+  echo "lache" >&3; sleep 1
+}
+glisse "226 118" "200 118" "150 118" "100 118" "82 118"
+python3 - "$pages_file" <<'PY' || { echo "KO glisser dans la page"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK glisser : Témoin b rangé devant Témoin a, enregistré"
+# Témoin a tenu au bord gauche : la page 1 vient, il y est lâché.
+echo "226 118" >&3; sleep 0.3; echo "appui" >&3; sleep 0.3
+for p in "180 200" "100 250" "40 300" "10 300"; do echo "$p" >&3; sleep 0.25; done
+sleep 1.5; grim "$out/glisse-bord.png"
+for p in "200 350" "640 400"; do echo "$p" >&3; sleep 0.25; done
+echo "lache" >&3; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO glisser au bord"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b", "temoin-a"], ["temoin-b"]], pages
+PY
+echo "OK bord de l'écran : Témoin a tenu à gauche, la page 1 est venue, il y est posé"
 
 # 7. Screen State manuel qui remplace l'accueil : activé en ligne de commande, mis en pause d'un clic.
 printf '{"id":"jeu","name":"Soirée jeu","apps":["temoin-a"],"widgets":["meteo-test"]}\n' > "$run/jeu.json"

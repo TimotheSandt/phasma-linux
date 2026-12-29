@@ -265,6 +265,75 @@ pub fn menu_origin(at: (f32, f32), menu: (f32, f32), screen: (f32, f32)) -> (f32
     (x, y)
 }
 
+/// Distance (px) qu'il faut parcourir, bouton tenu, pour qu'un clic sur une app devienne un
+/// glisser (LNX-93) : en deçà, c'est une sélection.
+pub const DRAG_START: f32 = 8.0;
+/// Bande (px) du bord gauche ou droit de l'écran où une app glissée change de page.
+pub const EDGE: f32 = 32.0;
+
+/// Attente au bord avant de changer de page : plus longue avec plusieurs écrans, pour passer
+/// d'un écran à l'autre sans tourner la page (retours de l'ISO).
+pub fn edge_hold_secs(screens: usize) -> f64 {
+    if screens > 1 { 1.0 } else { 0.6 }
+}
+
+/// Une app glissée tenue au bord de l'écran : tourne la page après `hold` secondes, puis de
+/// nouveau toutes les `hold` secondes tant qu'elle y reste.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct EdgeHold {
+    /// Bord tenu (`true` : à droite, page suivante) et depuis quand.
+    held: Option<(bool, f64)>,
+}
+
+impl EdgeHold {
+    /// Pointeur en `x` sur un écran de `width` px, au temps `now` (s). Renvoie le sens de la
+    /// page à montrer quand l'attente est finie.
+    pub fn update(&mut self, x: f32, width: f32, now: f64, hold: f64) -> Option<bool> {
+        let side = if x <= EDGE {
+            Some(false)
+        } else if x >= width - EDGE {
+            Some(true)
+        } else {
+            None
+        };
+        match (side, self.held) {
+            (None, _) => {
+                self.held = None;
+                None
+            }
+            (Some(s), Some((h, since))) if s == h => {
+                if now - since >= hold {
+                    self.held = Some((s, now));
+                    Some(s)
+                } else {
+                    None
+                }
+            }
+            (Some(s), _) => {
+                self.held = Some((s, now));
+                None
+            }
+        }
+    }
+}
+
+/// Place d'une app glissée lâchée sur `onto` dans une page qui contient `apps` (l'app glissée
+/// comprise si elle vient de cette page). L'app passe après `onto` si elle était avant, sinon
+/// avant. `None` : à la fin (lâchée sur le vide d'une autre page) ; `Some(place actuelle)` :
+/// rien ne bouge.
+pub fn drop_index(apps: &[String], dragged: &str, onto: Option<&str>) -> Option<usize> {
+    let from = apps.iter().position(|a| a == dragged);
+    let Some(onto) = onto.filter(|o| *o != dragged) else {
+        // Sur elle-même, ou sur le vide de sa propre page : elle reste où elle est.
+        return from;
+    };
+    let rest: Vec<&String> = apps.iter().filter(|a| *a != dragged).collect();
+    let target = rest.iter().position(|a| *a == onto)?;
+    let was_before =
+        from.is_some_and(|f| apps.iter().position(|a| a == onto).is_some_and(|o| f < o));
+    Some(if was_before { target + 1 } else { target })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +512,39 @@ mod tests {
         assert_eq!(menu_origin((1200.0, 700.0), menu, screen), (1060.0, 560.0));
         // Écran plus petit que le menu : collé en haut à gauche.
         assert_eq!(menu_origin((50.0, 50.0), menu, (200.0, 100.0)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn edge_turns_the_page_after_holding() {
+        let mut e = EdgeHold::default();
+        let w = 1280.0;
+        assert_eq!(e.update(640.0, w, 0.0, 0.6), None, "au milieu");
+        assert_eq!(e.update(1270.0, w, 1.0, 0.6), None, "arrivé au bord droit");
+        assert_eq!(e.update(1275.0, w, 1.5, 0.6), None, "pas encore");
+        assert_eq!(e.update(1275.0, w, 1.6, 0.6), Some(true), "tenu 0,6 s");
+        assert_eq!(e.update(1275.0, w, 2.0, 0.6), None, "attente reprise");
+        assert_eq!(e.update(1275.0, w, 2.2, 0.6), Some(true), "et encore");
+        // Quitter le bord remet l'attente à zéro ; le bord gauche tourne en arrière.
+        assert_eq!(e.update(600.0, w, 2.3, 0.6), None);
+        assert_eq!(e.update(10.0, w, 2.4, 0.6), None);
+        assert_eq!(e.update(10.0, w, 3.0, 0.6), Some(false));
+        assert!(edge_hold_secs(2) > edge_hold_secs(1));
+    }
+
+    #[test]
+    fn dropped_app_lands_next_to_the_target() {
+        let page: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        // a lâchée sur c : après c.
+        assert_eq!(drop_index(&page, "a", Some("c")), Some(2));
+        // c lâchée sur a : avant a.
+        assert_eq!(drop_index(&page, "c", Some("a")), Some(0));
+        // a lâchée sur b, sa voisine : elles s'échangent.
+        assert_eq!(drop_index(&page, "a", Some("b")), Some(1));
+        // Sur elle-même ou sur le vide : rien ne bouge.
+        assert_eq!(drop_index(&page, "b", Some("b")), Some(1));
+        assert_eq!(drop_index(&page, "b", None), Some(1));
+        // Venue d'une autre page : avant la cible, ou à la fin.
+        assert_eq!(drop_index(&page, "x", Some("b")), Some(1));
+        assert_eq!(drop_index(&page, "x", None), None);
     }
 }
