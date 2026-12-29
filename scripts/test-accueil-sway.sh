@@ -172,11 +172,16 @@ echo "clic" >&3
 for _ in $(seq 20); do [ -f "$run/lance-a" ] && break; sleep 0.25; done
 [ -f "$run/lance-a" ] || { echo "KO un clic sur l'app sélectionnée ne l'a pas lancée"; exit 1; }
 echo "OK un clic sur l'app sélectionnée la lance"
-# Un clic qui ferme le menu de l'app ne la lance pas (revue de Revuo sur #64).
+# Un clic sur l'app, hors de son menu ouvert, ferme le menu sans la lancer (revue de Revuo sur
+# #64). Le menu s'ouvre sous le pointeur, vers la droite et le bas : on clique au-dessus à gauche,
+# toujours sur la tuile, puis le pointeur revient pour l'étape suivante.
 rm -f "$run/lance-a"
-echo "clic-droit" >&3; sleep 1; echo "clic" >&3; sleep 1.5
+echo "clic-droit" >&3; sleep 1; grim "$out/menu-app-ouvert.png"
+echo "70 104" >&3; sleep 0.3; echo "72 106" >&3; sleep 0.3; echo "clic" >&3; sleep 1.5
+grim "$out/menu-ferme.png"
 [ ! -f "$run/lance-a" ] || { echo "KO un clic qui ferme le menu a lancé l'app"; exit 1; }
 echo "OK un clic qui ferme le menu de l'app ne la lance pas"
+echo "82 118" >&3; sleep 0.3
 echo "clic-droit" >&3; sleep 1; grim "$out/menu-app.png"
 echo "140 214" >&3; sleep 0.3; echo "clic" >&3; sleep 1
 python3 - "$pages_file" <<'PY' || { echo "KO déplacement par le menu"; cat "$pages_file"; exit 1; }
