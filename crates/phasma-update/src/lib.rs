@@ -166,7 +166,7 @@ pub fn run_steps(
     }
 }
 
-/// Remplace `path` d'un coup : écrit à côté, force sur le disque, puis renomme. Une coupure
+/// Remplace `path` d'un coup : écrit à côté, force sur le disque, renomme, puis force le dossier. Une coupure
 /// laisse l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
 pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -180,6 +180,13 @@ pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
     let result = result.and_then(|()| std::fs::rename(&tmp, path));
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
+    }
+    // Le renommage lui-même doit survivre à une coupure : on force aussi le dossier (revue de
+    // Revuo sur #60). Un échec ici ne défait rien, le fichier est déjà en place.
+    if result.is_ok()
+        && let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+    {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
     }
     result
 }
