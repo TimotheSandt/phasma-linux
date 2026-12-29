@@ -59,14 +59,13 @@ gh workflow run iso.yml   # ISO d'installation en CI (artefact du run)
 ## Règles Git (méthode de Timothe, identiques au repo Android)
 - `main` : versions validées, **réservée à Timothe**. L'IA ne la modifie jamais.
 - `dev` : intégration, uniquement par PR. Un jalon vit sur `milestone/L<n>` (depuis `dev`) ; branches courtes `feat/`, `fix/`, `chore/`, `docs/` depuis le jalon, PR vers le jalon.
-- L'IA fusionne vers `milestone/*` et `dev` quand la CI est verte et la revue Claude traitée, sauf si la PR `dev` → `main` du jalon précédent n'est pas fusionnée. Timothe ouvre/fusionne `dev` → `main` (merge commit) et pose le tag.
+- L'IA fusionne vers `milestone/*` et `dev` quand la CI est verte et la revue de Revuo traitée, sauf si la PR `dev` → `main` du jalon précédent n'est pas fusionnée. Timothe ouvre/fusionne `dev` → `main` (merge commit) et pose le tag.
 - Commits `type(ID): résumé` en français (`ID` = `LNX-xx` ou thème court). Interdits : push forcé, `--no-verify`, réécriture d'historique partagé, secrets, gros binaires (modèles ONNX, ISO).
 
 ## Revue de code
-- Chaque PR vers `main`, `dev` ou `milestone/**` (hors brouillon) est revue par Claude : `.github/workflows/claude-review.yml` (action `anthropics/claude-code-action`, secret `CLAUDE_CODE_OAUTH_TOKEN`, abonnement de Timothe). CodeRabbit n'est plus utilisé.
-- Les commentaires sont signés `claude-review[bot]` (app GitHub de Timothe : variable `CLAUDE_REVIEW_CLIENT_ID`, secret `CLAUDE_REVIEW_PRIVATE_KEY`), ou `github-actions[bot]` si l'app n'est pas configurée.
-- La revue publie des commentaires en ligne et une synthèse « Revue Claude » (job `revue`). Attendre la fin de ce job et des jobs CI, puis un seul tri : corriger maintenant / jalon ultérieur / désaccord argumenté.
-- `@claude` dans un commentaire de revue relance Claude sur la PR (job `mention`). Dans un commentaire de conversation, il ne répond qu'une fois le workflow présent sur `main` (limite GitHub : `issue_comment` lit `main`).
+- Chaque PR est revue par **Revuo** (GitHub App `revuo-ia`, service auto-hébergé de Timothe, dépôt `TimotheSandt/revuo`), choix de Timothe le 2026-12-29. Elle remplace la revue Claude par workflow (`claude-review.yml`, retiré). Rien à configurer dans ce dépôt : l'app est installée sur lui, ses clés restent sur le serveur de Revuo.
+- Revuo relit la PR à l'ouverture et à chaque poussée, et publie une revue signée `revuo-ia[bot]` : synthèse « Revue de Revuo » et commentaires sur les lignes. `@revuo-ia relance` dans un commentaire force une nouvelle revue ; `@revuo-ia` suivi d'une question y répond.
+- Attendre la fin des jobs CI et la revue de Revuo sur le dernier commit, puis un seul tri : corriger maintenant / jalon ultérieur / désaccord argumenté (en commentaire sur la PR).
 
 ## Règles de travail
 - Preuve avant case cochée : fichier + symbole + test ou commande de démo + résultat. Sinon « Partiel »/« Absent ».

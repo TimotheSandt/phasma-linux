@@ -196,6 +196,144 @@ pub fn tint_mask(mask: &[u8], rgb: [f32; 3], strength: f32) -> Vec<u8> {
     out
 }
 
+/// Une entrée du menu du clic droit sur l'accueil (LNX-92).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    /// Lancer l'app.
+    Open,
+    /// La retirer de la page (elle reste installée).
+    Remove,
+    /// La passer à la page voisine (pages activées seulement).
+    MovePrevious,
+    MoveNext,
+    /// Ouvrir le lanceur pour y ajouter des apps (clic droit sur une app).
+    AddApps,
+    /// Mode « Modifier » : widgets à placer, pages à ajouter ou retirer.
+    EditHome,
+    NewPage,
+    RemovePage,
+    /// Activer (`true`) ou couper les pages (LNX-90).
+    Paged(bool),
+}
+
+impl MenuItem {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Ouvrir",
+            Self::Remove => "Retirer de l'accueil",
+            Self::MovePrevious => "Vers la page précédente",
+            Self::MoveNext => "Vers la page suivante",
+            Self::AddApps => "Ajouter des apps…",
+            Self::EditHome => "Modifier l'accueil",
+            Self::NewPage => "Nouvelle page",
+            Self::RemovePage => "Retirer cette page",
+            Self::Paged(true) => "Utiliser plusieurs pages",
+            Self::Paged(false) => "Une seule page",
+        }
+    }
+}
+
+/// Menu d'une app posée sur la page `page` (sur `pages` pages, `paged` : pages activées).
+pub fn app_menu(paged: bool, page: usize, pages: usize) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::Open, MenuItem::Remove];
+    if paged && page > 0 {
+        items.push(MenuItem::MovePrevious);
+    }
+    if paged && page + 1 < pages {
+        items.push(MenuItem::MoveNext);
+    }
+    items
+}
+
+/// Menu du fond de l'accueil.
+pub fn desk_menu(paged: bool, pages: usize) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::AddApps, MenuItem::EditHome];
+    if paged {
+        items.push(MenuItem::NewPage);
+        if pages > 1 {
+            items.push(MenuItem::RemovePage);
+        }
+    }
+    items.push(MenuItem::Paged(!paged));
+    items
+}
+
+/// Coin haut-gauche d'un menu de taille `menu` ouvert en `at`, gardé dans l'écran `screen`.
+pub fn menu_origin(at: (f32, f32), menu: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+    let x = at.0.min(screen.0 - menu.0).max(0.0);
+    let y = at.1.min(screen.1 - menu.1).max(0.0);
+    (x, y)
+}
+
+/// Distance (px) qu'il faut parcourir, bouton tenu, pour qu'un clic sur une app devienne un
+/// glisser (LNX-93) : en deçà, c'est une sélection.
+pub const DRAG_START: f32 = 8.0;
+/// Bande (px) du bord gauche ou droit de l'écran où une app glissée change de page.
+pub const EDGE: f32 = 32.0;
+
+/// Attente au bord avant de changer de page : plus longue avec plusieurs écrans, pour passer
+/// d'un écran à l'autre sans tourner la page (retours de l'ISO).
+pub fn edge_hold_secs(screens: usize) -> f64 {
+    if screens > 1 { 1.0 } else { 0.6 }
+}
+
+/// Une app glissée tenue au bord de l'écran : tourne la page après `hold` secondes, puis de
+/// nouveau toutes les `hold` secondes tant qu'elle y reste.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct EdgeHold {
+    /// Bord tenu (`true` : à droite, page suivante) et depuis quand.
+    held: Option<(bool, f64)>,
+}
+
+impl EdgeHold {
+    /// Pointeur en `x` sur un écran de `width` px, au temps `now` (s). Renvoie le sens de la
+    /// page à montrer quand l'attente est finie.
+    pub fn update(&mut self, x: f32, width: f32, now: f64, hold: f64) -> Option<bool> {
+        let side = if x <= EDGE {
+            Some(false)
+        } else if x >= width - EDGE {
+            Some(true)
+        } else {
+            None
+        };
+        match (side, self.held) {
+            (None, _) => {
+                self.held = None;
+                None
+            }
+            (Some(s), Some((h, since))) if s == h => {
+                if now - since >= hold {
+                    self.held = Some((s, now));
+                    Some(s)
+                } else {
+                    None
+                }
+            }
+            (Some(s), _) => {
+                self.held = Some((s, now));
+                None
+            }
+        }
+    }
+}
+
+/// Place d'une app glissée lâchée sur `onto` dans une page qui contient `apps` (l'app glissée
+/// comprise si elle vient de cette page). L'app passe après `onto` si elle était avant, sinon
+/// avant. `None` : à la fin (lâchée sur le vide d'une autre page) ; `Some(place actuelle)` :
+/// rien ne bouge.
+pub fn drop_index(apps: &[String], dragged: &str, onto: Option<&str>) -> Option<usize> {
+    let from = apps.iter().position(|a| a == dragged);
+    let Some(onto) = onto.filter(|o| *o != dragged) else {
+        // Sur elle-même, ou sur le vide de sa propre page : elle reste où elle est.
+        return from;
+    };
+    let rest: Vec<&String> = apps.iter().filter(|a| *a != dragged).collect();
+    let target = rest.iter().position(|a| *a == onto)?;
+    let was_before =
+        from.is_some_and(|f| apps.iter().position(|a| a == onto).is_some_and(|o| f < o));
+    Some(if was_before { target + 1 } else { target })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +474,77 @@ mod tests {
         assert_eq!(announced(Some(&f1), Some(&f1)), None, "déjà actif");
         assert_eq!(announced(None, Some(&user)), None, "choisi à la main");
         assert_eq!(announced(Some(&f1), None), None, "fin");
+    }
+
+    #[test]
+    fn app_menu_moves_only_between_existing_pages() {
+        use MenuItem::*;
+        assert_eq!(app_menu(false, 0, 3), vec![Open, Remove], "pages coupées");
+        assert_eq!(app_menu(true, 0, 1), vec![Open, Remove]);
+        assert_eq!(app_menu(true, 0, 2), vec![Open, Remove, MoveNext]);
+        assert_eq!(
+            app_menu(true, 1, 3),
+            vec![Open, Remove, MovePrevious, MoveNext]
+        );
+        assert_eq!(app_menu(true, 2, 3), vec![Open, Remove, MovePrevious]);
+    }
+
+    #[test]
+    fn desk_menu_follows_the_pages_option() {
+        use MenuItem::*;
+        assert_eq!(desk_menu(false, 2), vec![AddApps, EditHome, Paged(true)]);
+        assert_eq!(
+            desk_menu(true, 1),
+            vec![AddApps, EditHome, NewPage, Paged(false)]
+        );
+        assert_eq!(
+            desk_menu(true, 2),
+            vec![AddApps, EditHome, NewPage, RemovePage, Paged(false)]
+        );
+        assert_eq!(Paged(true).label(), "Utiliser plusieurs pages");
+    }
+
+    #[test]
+    fn menu_stays_on_screen() {
+        let menu = (220.0, 160.0);
+        let screen = (1280.0, 720.0);
+        assert_eq!(menu_origin((100.0, 100.0), menu, screen), (100.0, 100.0));
+        assert_eq!(menu_origin((1200.0, 700.0), menu, screen), (1060.0, 560.0));
+        // Écran plus petit que le menu : collé en haut à gauche.
+        assert_eq!(menu_origin((50.0, 50.0), menu, (200.0, 100.0)), (0.0, 0.0));
+    }
+
+    #[test]
+    fn edge_turns_the_page_after_holding() {
+        let mut e = EdgeHold::default();
+        let w = 1280.0;
+        assert_eq!(e.update(640.0, w, 0.0, 0.6), None, "au milieu");
+        assert_eq!(e.update(1270.0, w, 1.0, 0.6), None, "arrivé au bord droit");
+        assert_eq!(e.update(1275.0, w, 1.5, 0.6), None, "pas encore");
+        assert_eq!(e.update(1275.0, w, 1.6, 0.6), Some(true), "tenu 0,6 s");
+        assert_eq!(e.update(1275.0, w, 2.0, 0.6), None, "attente reprise");
+        assert_eq!(e.update(1275.0, w, 2.2, 0.6), Some(true), "et encore");
+        // Quitter le bord remet l'attente à zéro ; le bord gauche tourne en arrière.
+        assert_eq!(e.update(600.0, w, 2.3, 0.6), None);
+        assert_eq!(e.update(10.0, w, 2.4, 0.6), None);
+        assert_eq!(e.update(10.0, w, 3.0, 0.6), Some(false));
+        assert!(edge_hold_secs(2) > edge_hold_secs(1));
+    }
+
+    #[test]
+    fn dropped_app_lands_next_to_the_target() {
+        let page: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        // a lâchée sur c : après c.
+        assert_eq!(drop_index(&page, "a", Some("c")), Some(2));
+        // c lâchée sur a : avant a.
+        assert_eq!(drop_index(&page, "c", Some("a")), Some(0));
+        // a lâchée sur b, sa voisine : elles s'échangent.
+        assert_eq!(drop_index(&page, "a", Some("b")), Some(1));
+        // Sur elle-même ou sur le vide : rien ne bouge.
+        assert_eq!(drop_index(&page, "b", Some("b")), Some(1));
+        assert_eq!(drop_index(&page, "b", None), Some(1));
+        // Venue d'une autre page : avant la cible, ou à la fin.
+        assert_eq!(drop_index(&page, "x", Some("b")), Some(1));
+        assert_eq!(drop_index(&page, "x", None), None);
     }
 }
