@@ -24,6 +24,33 @@ pub fn moved_enough(first: (f32, f32), now: (f32, f32)) -> bool {
     dx * dx + dy * dy > WAKE_DISTANCE * WAKE_DISTANCE
 }
 
+/// Première place de la souris sur chaque écran de la veille : chaque surface a son propre
+/// repère, on ne compare que deux places vues sur le même écran.
+#[derive(Debug, Clone)]
+pub struct WakeWatch<K> {
+    first: Vec<(K, (f32, f32))>,
+}
+
+impl<K> Default for WakeWatch<K> {
+    fn default() -> Self {
+        Self { first: Vec::new() }
+    }
+}
+
+impl<K: PartialEq> WakeWatch<K> {
+    /// La souris est en `at` sur l'écran `screen` : assez loin de sa première place sur cet
+    /// écran pour refermer la veille ? La première place vue sur un écran ne réveille jamais.
+    pub fn moved(&mut self, screen: K, at: (f32, f32)) -> bool {
+        match self.first.iter().find(|(k, _)| *k == screen) {
+            Some((_, first)) => moved_enough(*first, at),
+            None => {
+                self.first.push((screen, at));
+                false
+            }
+        }
+    }
+}
+
 pub fn contour_path(runtime_dir: Option<&str>) -> Option<PathBuf> {
     runtime_dir
         .filter(|d| d.starts_with('/'))
@@ -50,6 +77,20 @@ pub fn idle_timeout_ms(minutes: u16) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_screen_keeps_its_own_first_pointer() {
+        // Revue de #48 : avec deux écrans, la souris vue d'abord sur l'un puis sur l'autre était
+        // comparée dans deux repères différents.
+        let mut w = WakeWatch::default();
+        assert!(!w.moved(1, (10.0, 10.0)), "première place sur l'écran 1");
+        assert!(
+            !w.moved(2, (900.0, 500.0)),
+            "première place sur l'écran 2, pas un réveil"
+        );
+        assert!(!w.moved(1, (12.0, 12.0)), "souris qui tremble");
+        assert!(w.moved(2, (950.0, 500.0)), "vrai mouvement sur l'écran 2");
+    }
 
     #[test]
     fn contour_file_in_the_runtime_dir() {
