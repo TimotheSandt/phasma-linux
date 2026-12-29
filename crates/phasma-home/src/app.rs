@@ -148,6 +148,9 @@ struct HomeApp {
     cursor: Option<(SurfaceId, Point)>,
     /// App sélectionnée d'un clic sur un écran de l'accueil (LNX-92).
     selection: Option<(SurfaceId, String)>,
+    /// Page montrée sur l'écran de la sélection ou du menu quand ils ont été faits : s'il en
+    /// montre une autre, ils ne valent plus (`drop_stale_edit`).
+    edit_page: Option<(SurfaceId, usize)>,
     /// Menu du clic droit ouvert (LNX-92).
     menu: Option<edit::Menu>,
     /// Tableau de bord ouvert (WD4).
@@ -837,6 +840,7 @@ impl cosmic::Application for HomeApp {
             drag: None,
             cursor: None,
             selection: None,
+            edit_page: None,
             menu: None,
             dashboard: None,
             sleep: None,
@@ -898,7 +902,13 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
-        if (self.selection.is_some() || self.menu.is_some()) && self.launcher.is_none() {
+        // Pas quand une autre surface PHASMA a le clavier : la touche qui réveille la veille ou
+        // ferme le tableau de bord ne doit ni retirer ni lancer l'app sélectionnée (revue #64).
+        if (self.selection.is_some() || self.menu.is_some())
+            && self.launcher.is_none()
+            && self.sleep.is_none()
+            && self.dashboard.is_none()
+        {
             subs.push(event::listen_with(|event, status, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key,
@@ -952,6 +962,7 @@ impl cosmic::Application for HomeApp {
             }
         }
         let task = self.handle(message);
+        self.drop_stale_edit();
         self.sync_view();
         cosmic::app::Task::batch([
             task,
@@ -1441,6 +1452,7 @@ impl HomeApp {
                     .as_ref()
                     .is_some_and(|(s, a)| *s == id && *a == app);
                 self.selection = Some((id, app.clone()));
+                self.edit_page = self.page_of(id).map(|p| (id, p));
                 if again {
                     return self.handle(Message::Launch(app));
                 }

@@ -150,6 +150,37 @@ impl HomeApp {
             at,
             target,
         });
+        self.edit_page = self.page_of(surface).map(|p| (surface, p));
+    }
+
+    /// La sélection et le menu ne valent que pour ce qui était montré quand ils ont été faits
+    /// (revue de Revuo sur #59) : une autre page (molette, points, bord, pages coupées), une page
+    /// d'état, la veille ou le tableau de bord ouverts, ou une app qui n'est plus sur la page, les
+    /// effacent. Sans ça, Suppr retirerait l'app de la page montrée, pas de celle sélectionnée.
+    pub(super) fn drop_stale_edit(&mut self) {
+        if self.selection.is_none() && self.menu.is_none() {
+            return;
+        }
+        let shown = self.edit_page.and_then(|(surface, page)| {
+            let s = self.surfaces.get(&surface)?;
+            (s.page == page && s.left == 0 && self.replacing_state().is_none()).then_some(page)
+        });
+        let app_there = |app: &str| {
+            shown.is_some_and(|page| {
+                self.home
+                    .visible_apps(page, &self.installed())
+                    .contains(&app)
+            })
+        };
+        let stale = shown.is_none()
+            || self.sleep.is_some()
+            || self.dashboard.is_some()
+            || self.selection.as_ref().is_some_and(|(_, a)| !app_there(a));
+        if stale {
+            self.selection = None;
+            self.menu = None;
+            self.edit_page = None;
+        }
     }
 
     pub(super) fn menu_pick(&mut self, item: MenuItem) -> cosmic::app::Task<Message> {
