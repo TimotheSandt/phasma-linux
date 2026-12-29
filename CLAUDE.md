@@ -8,7 +8,7 @@
 - `crates/phasma-net` : appels d'API des widgets (réseau local refusé sans accord, pas de redirection, aucun secret dans les messages).
 - `crates/phasma-home` : la page d'accueil (libcosmic, layer-shell « bottom ») : apps de la page, changement de page, souris transmise au fond. Test sans écran : `scripts/test-accueil-sway.sh` (paquets `sway grim mesa-vulkan-drivers libxkbcommon-dev dbus systemd python3`).
 - `crates/phasma-theme` : le style appliqué à COSMIC (thème, puis barre et dock), réglages d'avant gardés et remis à l'identique.
-- `image/` : image système bootc (`Containerfile` + `system_files/`), construite par `.github/workflows/image.yml` (pas de build local possible dans le conteneur cloud : quay.io inaccessible).
+- `image/` : fichiers du système (`system_files/`), polices, logo du démarrage, posés par les paquets Debian (`packaging/deb/`, LNX-100). `packaging/iso/` : ISO de Pop!_OS 26.04 avec PHASMA et sans Flatpak (LNX-102).
 
 ## À lire avant de travailler
 1. `docs/STATUS.md` (ce qui est prouvé), `docs/GAPS.md`, `docs/QUESTIONS.md`.
@@ -48,8 +48,11 @@ scripts/test-animations-sway.sh target/debug /tmp/animations   # animations MB1 
 cargo run --release -p phasma-shell -- wallpaper-set photo.jpg && cargo run -p phasma-shell -- wallpaper-config   # choisit l'image (~/.config/phasma/wallpaper.toml), puis affiche les réglages retenus
 cargo build --release -p phasma-shell -p phasma-wallpaper --examples --bins && scripts/test-fond-sway.sh target/release /chemin/model-small.onnx /tmp/fond
 scripts/test-accueil-sway.sh target/release /chemin/model-small.onnx /tmp/accueil   # accueil : clic, molette, souris transmise au fond
-podman build -f image/Containerfile -t phasma-linux .   # image système (non vérifié ici, voir GAPS)
-gh workflow run iso.yml -f canal=latest   # ISO d'installation (CI : bootc-image-builder, ~25 min ; artefact du run)
+packaging/deb/construire.sh /tmp/paquets   # paquets phasma, phasma-model, phasma-sans-flatpak (sur Ubuntu 26.04 ou Pop!_OS 26.04, ou dans docker run ubuntu:26.04)
+scripts/test-deb.sh /tmp/paquets   # en root sur un Ubuntu 26.04 jetable : installation, mises à jour par apt, désinstallation
+sudo packaging/iso/construire.sh pop-os_26.04.iso /tmp/paquets phasma-linux.iso   # ISO PHASMA (squashfs-tools, xorriso, réseau)
+scripts/test-iso-vm.sh phasma-linux.iso /tmp/iso   # démarre l'ISO dans une VM (KVM, OVMF)
+gh workflow run iso.yml   # ISO d'installation en CI (artefact du run)
 ```
 
 ## Règles Git (méthode de Timothe, identiques au repo Android)

@@ -116,3 +116,11 @@ apt-get purge -y -q phasma > /dev/null 2>&1 || ko "purge"
 ! dpkg-divert --list | grep -q cosmic-files-applet || ko "détournement resté après la purge"
 [ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC après la purge"
 echo "OK purge : thème, état et détournement retirés"
+
+# phasma-sans-flatpak (LNX-102) : tient lieu de flatpak pour qui en dépend et le retire.
+if ls "$debs"/phasma-sans-flatpak_*_all.deb > /dev/null 2>&1; then
+  apt-get install -y -q --no-install-recommends flatpak > /dev/null 2>&1 || ko "installation de flatpak"
+  apt-get install -y -q "$debs"/phasma-sans-flatpak_*_all.deb > /dev/null 2>&1 || ko "phasma-sans-flatpak"
+  [ "$(dpkg-query -W --showformat='${db:Status-Status}' flatpak 2> /dev/null)" != installed ] || ko "flatpak resté"
+  echo "OK phasma-sans-flatpak : Flatpak retiré"
+fi

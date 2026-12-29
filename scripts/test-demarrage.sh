@@ -2,8 +2,8 @@
 # Test du thème de démarrage Plymouth (VR3, LNX-78), sans démarrer de machine :
 # - `phasma-shell boot-theme` écrit les trois couches (réduites, avec transparence) ;
 # - le script du thème ne charge que des fichiers que l'image fournit (logo.png, couches) ;
-# - le fichier .plymouth pointe vers le bon dossier, et l'image construite installe le thème
-#   (logo rendu, couches écrites, thème par défaut, initramfs refait).
+# - le fichier .plymouth pointe vers le bon dossier, et le paquet installe le thème
+#   (le paquet phasma : logo rendu, couches écrites, thème par défaut, initramfs refait).
 # Le rendu au vrai démarrage n'est pas vérifié ici (voir docs/GAPS.md).
 #
 # Usage : scripts/test-demarrage.sh <dossier-cible-cargo> <modèle.onnx> <dossier-de-sortie>
@@ -54,12 +54,12 @@ grep -qx 'ImageDir=/usr/share/plymouth/themes/phasma' "$theme/phasma.plymouth"
 grep -qx 'ModuleName=script' "$theme/phasma.plymouth"
 echo "OK fichier .plymouth"
 
-# L'image installe tout.
-c=image/Containerfile
-for needle in 'rsvg-convert -w 520 image/plymouth/phasma-m4.svg -o /plymouth/logo.png' \
-  'COPY --from=build /plymouth/logo.png /usr/share/plymouth/themes/phasma/' \
-  'plymouth-plugin-script' 'phasma-shell boot-theme /usr/share/plymouth/themes/phasma' \
-  'plymouth-set-default-theme phasma' 'dracut --no-hostonly'; do
-  grep -qF -- "$needle" "$c" || { echo "KO Containerfile : $needle"; exit 1; }
+# Le paquet phasma installe tout (LNX-100).
+for needle in 'rsvg-convert -w 520 image/plymouth/phasma-m4.svg' 'cp -a image/system_files/.'; do
+  grep -qF -- "$needle" packaging/deb/construire.sh || { echo "KO construire.sh : $needle"; exit 1; }
 done
-echo "OK démarrage VR3 : couches, script et installation dans l'image"
+for needle in 'phasma-shell boot-theme "$theme"' 'update-alternatives --install /usr/share/plymouth/themes/default.plymouth' \
+  'update-initramfs -u'; do
+  grep -qF -- "$needle" packaging/deb/phasma/postinst || { echo "KO postinst : $needle"; exit 1; }
+done
+echo "OK démarrage VR3 : couches, script et installation par le paquet phasma"

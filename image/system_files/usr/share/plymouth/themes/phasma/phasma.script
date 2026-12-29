@@ -4,7 +4,7 @@
 # l'une après l'autre, du ciel au premier plan, et le logo s'efface avec la dernière, juste avant
 # l'écran de connexion. À l'arrêt et au redémarrage : le logo seul.
 #
-# Fichiers à côté de ce script, écrits à la construction de l'image (image/Containerfile) :
+# Fichiers à côté de ce script, posés par le paquet phasma (packaging/deb) :
 # logo.png (logo M4, docs/design/logo du dépôt Android) et couche-0.png à couche-2.png
 # (`phasma-shell boot-theme`, couches du fond par défaut du système).
 
