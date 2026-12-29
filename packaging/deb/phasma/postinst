@@ -23,7 +23,19 @@ fi
 rm -rf "$cache"
 update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
     "$theme/phasma.plymouth" 150
-update-alternatives --set default.plymouth "$theme/phasma.plymouth"
-if command -v update-initramfs > /dev/null; then
-    update-initramfs -u || echo "phasma : initramfs pas refait, le démarrage PHASMA viendra au prochain" >&2
+# Choisi d'office à la première installation seulement ($2 vide) : ensuite, un autre thème choisi
+# par l'utilisateur reste le sien (revue de Revuo sur #61).
+if [ -z "${2:-}" ]; then
+    update-alternatives --set default.plymouth "$theme/phasma.plymouth"
+fi
+# L'initramfs n'est refait que si le thème a changé (fichiers ou couches) depuis la dernière fois.
+somme=/var/lib/phasma/demarrage.sha256
+mkdir -p /var/lib/phasma
+nouvelle=$(find "$theme" -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)
+if [ "$nouvelle" != "$(cat "$somme" 2> /dev/null)" ] && command -v update-initramfs > /dev/null; then
+    if update-initramfs -u; then
+        printf '%s\n' "$nouvelle" > "$somme"
+    else
+        echo "phasma : initramfs pas refait, le démarrage PHASMA viendra au prochain" >&2
+    fi
 fi
