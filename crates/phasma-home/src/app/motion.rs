@@ -1,6 +1,7 @@
 //! Animations des surfaces de PHASMA (MB1 à MB5, LNX-79) : ouverture et fermeture du lanceur,
 //! du tableau de bord et de l'annonce d'un état, apparition des widgets posés sur le fond. La
-//! veille n'est pas animée : une grande image à redessiner à chaque image. Les courbes sont dans `phasma_core::motion` ; ici, leur dessin :
+//! veille n'est pas animée : une grande image à redessiner à chaque image. Les courbes sont
+//! dans `phasma_core::motion` ; ici, leur dessin :
 //! - l'opacité passe par un style « fondu » (`Look::faded`) que les vues lisent par `vlook` ;
 //! - le décalage vertical par un `pin` qui déplace la surface entière ;
 //! - les carrés de MB4 par un canvas posé sur le panneau.
@@ -89,10 +90,7 @@ impl HomeApp {
             Some(a) if a.closing => return true,
             Some(a) => {
                 // Même image à l'envers : temps de fermeture déjà « écoulé » à proportion.
-                let open = motion::duration_ms(a.motion, false) as f32;
-                let close = motion::duration_ms(a.motion, true) as f32;
-                let done = (self.elapsed_ms(a) / open).clamp(0.0, 1.0);
-                let ahead = (1.0 - done) * close * scale;
+                let ahead = motion::close_head_start_ms(a.motion, self.elapsed_ms(a)) * scale;
                 now.checked_sub(Duration::from_secs_f32(ahead / 1000.0))
                     .unwrap_or(now)
             }

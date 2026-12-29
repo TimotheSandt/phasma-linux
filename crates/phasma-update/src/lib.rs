@@ -150,6 +150,44 @@ impl Step {
     }
 }
 
+/// Lance toutes les étapes avec `exec` (programme, arguments), même après un échec : une
+/// image en échec n'empêche pas les Flatpak. Renvoie les erreurs réunies.
+pub fn run_steps(
+    steps: &[Step],
+    mut exec: impl FnMut(&str, &[&str]) -> Result<(), String>,
+) -> Result<(), String> {
+    let errors: Vec<String> = steps
+        .iter()
+        .filter_map(|step| {
+            let (program, args) = step.command();
+            exec(program, args).err()
+        })
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join(" ; "))
+    }
+}
+
+/// Remplace `path` d'un coup : écrit à côté, force sur le disque, puis renomme. Une coupure
+/// laisse l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
+pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let result = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(contents.as_bytes())?;
+        f.sync_all()
+    });
+    let result = result.and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Ce que fait le minuteur système selon le mode.
 pub fn scheduled_plan(cfg: &Config) -> Vec<Step> {
     match cfg.mode {
@@ -216,6 +254,44 @@ fn parse_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, UpdateErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_step_runs_and_failures_are_gathered() {
+        let mut ran = Vec::new();
+        let result = run_steps(&[Step::StageImage, Step::UpdateFlatpaks], |program, _| {
+            ran.push(program.to_string());
+            if program == "bootc" {
+                Err("bootc upgrade a échoué (code 1)".into())
+            } else {
+                Ok(())
+            }
+        });
+        // L'image en échec n'empêche pas les Flatpak (G-14).
+        assert_eq!(ran, ["bootc", "flatpak"]);
+        assert_eq!(result, Err("bootc upgrade a échoué (code 1)".into()));
+        let both = run_steps(&[Step::StageImage, Step::UpdateFlatpaks], |p, _| {
+            Err(format!("{p} en échec"))
+        });
+        assert_eq!(both, Err("bootc en échec ; flatpak en échec".into()));
+        assert_eq!(run_steps(&[Step::CheckImage], |_, _| Ok(())), Ok(()));
+    }
+
+    #[test]
+    fn config_is_replaced_whole() {
+        let dir = std::env::temp_dir().join(format!("phasma-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("updates.toml");
+        std::fs::write(&path, "mode = \"auto\"\n").unwrap();
+        write_atomic(&path, "mode = \"manual\"\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "mode = \"manual\"\n"
+        );
+        // Aucun fichier temporaire laissé à côté.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn default_is_auto_with_flatpak() {
