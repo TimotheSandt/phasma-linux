@@ -196,6 +196,75 @@ pub fn tint_mask(mask: &[u8], rgb: [f32; 3], strength: f32) -> Vec<u8> {
     out
 }
 
+/// Une entrée du menu du clic droit sur l'accueil (LNX-92).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItem {
+    /// Lancer l'app.
+    Open,
+    /// La retirer de la page (elle reste installée).
+    Remove,
+    /// La passer à la page voisine (pages activées seulement).
+    MovePrevious,
+    MoveNext,
+    /// Ouvrir le lanceur pour y ajouter des apps (clic droit sur une app).
+    AddApps,
+    /// Mode « Modifier » : widgets à placer, pages à ajouter ou retirer.
+    EditHome,
+    NewPage,
+    RemovePage,
+    /// Activer (`true`) ou couper les pages (LNX-90).
+    Paged(bool),
+}
+
+impl MenuItem {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Ouvrir",
+            Self::Remove => "Retirer de l'accueil",
+            Self::MovePrevious => "Vers la page précédente",
+            Self::MoveNext => "Vers la page suivante",
+            Self::AddApps => "Ajouter des apps…",
+            Self::EditHome => "Modifier l'accueil",
+            Self::NewPage => "Nouvelle page",
+            Self::RemovePage => "Retirer cette page",
+            Self::Paged(true) => "Utiliser plusieurs pages",
+            Self::Paged(false) => "Une seule page",
+        }
+    }
+}
+
+/// Menu d'une app posée sur la page `page` (sur `pages` pages, `paged` : pages activées).
+pub fn app_menu(paged: bool, page: usize, pages: usize) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::Open, MenuItem::Remove];
+    if paged && page > 0 {
+        items.push(MenuItem::MovePrevious);
+    }
+    if paged && page + 1 < pages {
+        items.push(MenuItem::MoveNext);
+    }
+    items
+}
+
+/// Menu du fond de l'accueil.
+pub fn desk_menu(paged: bool, pages: usize) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::AddApps, MenuItem::EditHome];
+    if paged {
+        items.push(MenuItem::NewPage);
+        if pages > 1 {
+            items.push(MenuItem::RemovePage);
+        }
+    }
+    items.push(MenuItem::Paged(!paged));
+    items
+}
+
+/// Coin haut-gauche d'un menu de taille `menu` ouvert en `at`, gardé dans l'écran `screen`.
+pub fn menu_origin(at: (f32, f32), menu: (f32, f32), screen: (f32, f32)) -> (f32, f32) {
+    let x = at.0.min(screen.0 - menu.0).max(0.0);
+    let y = at.1.min(screen.1 - menu.1).max(0.0);
+    (x, y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +405,43 @@ mod tests {
         assert_eq!(announced(Some(&f1), Some(&f1)), None, "déjà actif");
         assert_eq!(announced(None, Some(&user)), None, "choisi à la main");
         assert_eq!(announced(Some(&f1), None), None, "fin");
+    }
+
+    #[test]
+    fn app_menu_moves_only_between_existing_pages() {
+        use MenuItem::*;
+        assert_eq!(app_menu(false, 0, 3), vec![Open, Remove], "pages coupées");
+        assert_eq!(app_menu(true, 0, 1), vec![Open, Remove]);
+        assert_eq!(app_menu(true, 0, 2), vec![Open, Remove, MoveNext]);
+        assert_eq!(
+            app_menu(true, 1, 3),
+            vec![Open, Remove, MovePrevious, MoveNext]
+        );
+        assert_eq!(app_menu(true, 2, 3), vec![Open, Remove, MovePrevious]);
+    }
+
+    #[test]
+    fn desk_menu_follows_the_pages_option() {
+        use MenuItem::*;
+        assert_eq!(desk_menu(false, 2), vec![AddApps, EditHome, Paged(true)]);
+        assert_eq!(
+            desk_menu(true, 1),
+            vec![AddApps, EditHome, NewPage, Paged(false)]
+        );
+        assert_eq!(
+            desk_menu(true, 2),
+            vec![AddApps, EditHome, NewPage, RemovePage, Paged(false)]
+        );
+        assert_eq!(Paged(true).label(), "Utiliser plusieurs pages");
+    }
+
+    #[test]
+    fn menu_stays_on_screen() {
+        let menu = (220.0, 160.0);
+        let screen = (1280.0, 720.0);
+        assert_eq!(menu_origin((100.0, 100.0), menu, screen), (100.0, 100.0));
+        assert_eq!(menu_origin((1200.0, 700.0), menu, screen), (1060.0, 560.0));
+        // Écran plus petit que le menu : collé en haut à gauche.
+        assert_eq!(menu_origin((50.0, 50.0), menu, (200.0, 100.0)), (0.0, 0.0));
     }
 }
