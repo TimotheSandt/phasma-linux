@@ -25,6 +25,9 @@ pub const VENDOR_CONFIG: &str = "/usr/share/phasma/updates.toml";
 pub const MARKER: &str = "/run/phasma/update-available";
 /// Posé par les paquets (noyau, bibliothèques de base) qui demandent un redémarrage.
 pub const REBOOT_REQUIRED: &str = "/run/reboot-required";
+/// Réglages d'apt d'une mise à jour demandée par l'utilisateur ([`Step::UpgradeNow`]), livrés par
+/// le paquet : sur batterie ou sur une connexion limitée aussi.
+pub const ASKED_APT_CONFIG: &str = "/usr/share/phasma/mise-a-jour-demandee.conf";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -133,6 +136,11 @@ pub enum Step {
     /// sans retirer de paquet, en gardant les fichiers de configuration modifiés. Les dépôts
     /// suivis sont réglés par `/etc/apt/apt.conf.d/51phasma-mises-a-jour` (livré par le paquet).
     Upgrade,
+    /// Comme [`Step::Upgrade`], mais demandé par l'utilisateur : `unattended-upgrade` ne renonce
+    /// pas sur batterie ni sur une connexion limitée (sinon il sort sans rien faire, en code 0, et
+    /// « Mettre à jour » annoncerait une mise à jour qui n'a pas eu lieu ; revue de Revuo sur #62).
+    /// Le minuteur garde ces garde-fous.
+    UpgradeNow,
 }
 
 impl Step {
@@ -141,6 +149,15 @@ impl Step {
         match self {
             Self::Refresh => ("apt-get", &["update", "-q"]),
             Self::Upgrade => ("unattended-upgrade", &[]),
+            // APT_CONFIG est lu avant /etc/apt/apt.conf.d : un réglage de l'administrateur y
+            // garde le dernier mot.
+            Self::UpgradeNow => (
+                "env",
+                &[
+                    "APT_CONFIG=/usr/share/phasma/mise-a-jour-demandee.conf",
+                    "unattended-upgrade",
+                ],
+            ),
         }
     }
 }
@@ -194,7 +211,7 @@ pub fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
 /// Ce que fait le minuteur système selon le mode.
 pub fn scheduled_plan(cfg: &Config) -> Vec<Step> {
     match cfg.mode {
-        Mode::Auto => apply_plan(),
+        Mode::Auto => vec![Step::Refresh, Step::Upgrade],
         Mode::Prompt => vec![Step::Refresh],
         Mode::Manual => Vec::new(),
     }
@@ -202,7 +219,7 @@ pub fn scheduled_plan(cfg: &Config) -> Vec<Step> {
 
 /// Ce que fait `phasma-update apply` (accord de l'utilisateur ou lancement manuel).
 pub fn apply_plan() -> Vec<Step> {
-    vec![Step::Refresh, Step::Upgrade]
+    vec![Step::Refresh, Step::UpgradeNow]
 }
 
 /// Commande qui simule la mise à jour, pour savoir ce qui est disponible (mode `prompt`). C'est
@@ -212,19 +229,26 @@ pub fn apply_plan() -> Vec<Step> {
 /// paquets sont téléchargés d'avance dans le cache d'apt.
 pub const SIMULATE: (&str, &[&str]) = ("unattended-upgrade", &["--dry-run", "-v"]);
 
-/// Lit la simulation ([`SIMULATE`]) : les paquets qui seraient mis à jour, triés. Vide : système
-/// à jour.
-pub fn pending_upgrades(simulation: &str) -> Vec<String> {
+/// Lit la simulation ([`SIMULATE`]) : les paquets qui seraient mis à jour, triés ; vide si
+/// `unattended-upgrade` dit qu'il n'y a rien. `None` : sortie non reconnue (format changé, erreur
+/// sortie en code 0), à ne pas prendre pour « à jour » (revue de Revuo sur #62).
+pub fn pending_upgrades(simulation: &str) -> Option<Vec<String>> {
     const LINE: &str = "Packages that will be upgraded:";
+    const NOTHING: &str = "No packages found that can be upgraded unattended";
+    let mut found = false;
     let mut list: Vec<String> = simulation
         .lines()
         .filter_map(|line| line.split_once(LINE).map(|(_, names)| names))
+        .inspect(|_| found = true)
         .flat_map(str::split_whitespace)
         .map(str::to_owned)
         .collect();
+    if !found && !simulation.contains(NOTHING) {
+        return None;
+    }
     list.sort();
     list.dedup();
-    list
+    Some(list)
 }
 
 #[cfg(test)]
@@ -315,7 +339,11 @@ mod tests {
             ..auto
         };
         assert!(scheduled_plan(&manual).is_empty());
-        assert_eq!(apply_plan(), [Step::Refresh, Step::Upgrade]);
+        assert_eq!(apply_plan(), [Step::Refresh, Step::UpgradeNow]);
+        let (program, args) = Step::UpgradeNow.command();
+        assert_eq!(program, "env");
+        assert_eq!(args[0], format!("APT_CONFIG={ASKED_APT_CONFIG}"));
+        assert_eq!(args[1..], ["unattended-upgrade"]);
     }
 
     #[test]
@@ -365,8 +393,22 @@ Packages that will be upgraded: tzdata phasma libssl3t64
 /usr/bin/dpkg --status-fd 9 --no-triggers --configure tzdata:all
 All upgrades installed
 ";
-        assert_eq!(pending_upgrades(sim), ["libssl3t64", "phasma", "tzdata"]);
-        assert!(pending_upgrades("No packages found that can be upgraded unattended").is_empty());
-        assert!(pending_upgrades("Packages that will be upgraded: ").is_empty());
+        assert_eq!(
+            pending_upgrades(sim).unwrap(),
+            ["libssl3t64", "phasma", "tzdata"]
+        );
+        let nothing =
+            "No packages found that can be upgraded unattended and no pending auto-removals";
+        assert_eq!(pending_upgrades(nothing), Some(vec![]));
+        assert_eq!(
+            pending_upgrades("Packages that will be upgraded: "),
+            Some(vec![])
+        );
+        // Ni l'un ni l'autre : on ne sait pas, ce n'est pas « à jour ».
+        assert_eq!(
+            pending_upgrades("E: Could not get lock /var/lib/dpkg/lock"),
+            None
+        );
+        assert_eq!(pending_upgrades(""), None);
     }
 }

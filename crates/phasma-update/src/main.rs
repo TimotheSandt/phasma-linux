@@ -149,7 +149,17 @@ impl Runner {
             }
             Err(e) => return fail(&format!("{program} : {e}")),
         };
-        let pending = pending_upgrades(&String::from_utf8_lossy(&out.stdout));
+        // La liste peut partir sur l'une ou l'autre sortie selon la version d'unattended-upgrade
+        // (revue de Revuo sur #63) : on lit les deux.
+        let text = [out.stdout.as_slice(), b"\n", out.stderr.as_slice()].concat();
+        let text = String::from_utf8_lossy(&text);
+        let Some(pending) = pending_upgrades(&text) else {
+            // Le marqueur reste tel quel : une notification juste ne disparaît pas sur un doute.
+            return fail(&format!(
+                "sortie de {program} non reconnue, marqueur inchangé :\n{}",
+                text.trim()
+            ));
+        };
         if pending.is_empty() {
             let _ = std::fs::remove_file(MARKER);
             println!("système à jour");
