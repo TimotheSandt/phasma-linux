@@ -88,6 +88,16 @@ reste=$(cd "$work/repo/pool/main/phasma" && ls)
   || { echo "$reste"; ko "versions gardées"; }
 echo "OK trois versions de phasma gardées, la plus ancienne retirée"
 
+# Republier une version déjà là ne change pas son fichier (même version, même empreinte).
+avant=$(sha256sum "$work"/repo/pool/main/phasma-model/*.deb)
+modele=$(ls "$debs"/phasma-model_*_all.deb)
+mkdir "$work/lot5"; sleep 1   # reconstruit avec d'autres dates : autres octets, même version
+renumeroter "$modele" "$(dpkg-deb -f "$modele" Version)" "$work/lot5/${modele##*/}"
+! cmp -s "$modele" "$work/lot5/${modele##*/}" || ko "paquet reconstruit identique, test sans objet"
+packaging/apt/publier.sh "$work/lot5" "$work/repo" > /dev/null
+[ "$(sha256sum "$work"/repo/pool/main/phasma-model/*.deb)" = "$avant" ] || ko "version publiée remplacée"
+echo "OK une version déjà publiée n'est pas remplacée"
+
 # Dépôt altéré après signature : apt le refuse.
 sed -i 's/^Label: PHASMA/Label: PHASMA altere/' "$work/repo/dists/resolute/InRelease"
 if apt-get update -q > "$work/altere.log" 2>&1 && ! grep -q "^W:.*127.0.0.1" "$work/altere.log"; then

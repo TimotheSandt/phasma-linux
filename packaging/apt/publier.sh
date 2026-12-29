@@ -23,10 +23,13 @@ shopt -s nullglob   # aucun paquet : dépôt vide mais signé (premier jour, apt
 garder=3
 
 mkdir -p "$repo/pool/main"
+# Une version déjà publiée n'est jamais remplacée : apt attend le même fichier pour la même
+# version, et le dépôt git de phasma-apt ne reprend pas à chaque fois les ~60 Mo du modèle
+# reconstruit (revue de Revuo sur #68).
 for deb in "$debs"/*.deb; do
   nom=$(dpkg-deb -f "$deb" Package)
   mkdir -p "$repo/pool/main/$nom"
-  cp "$deb" "$repo/pool/main/$nom/"
+  [ -e "$repo/pool/main/$nom/${deb##*/}" ] || cp "$deb" "$repo/pool/main/$nom/"
 done
 
 # Les plus anciennes versions de chaque paquet partent (ordre des versions de dpkg).
