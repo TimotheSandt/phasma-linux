@@ -198,20 +198,22 @@ pub fn apply_plan() -> Vec<Step> {
     vec![Step::Refresh, Step::Upgrade]
 }
 
-/// Commande qui simule la mise à jour, pour savoir ce qui est disponible (mode `prompt`).
-pub const SIMULATE: (&str, &[&str]) = ("apt-get", &["-s", "-q", "dist-upgrade"]);
+/// Commande qui simule la mise à jour, pour savoir ce qui est disponible (mode `prompt`). C'est
+/// la simulation d'`unattended-upgrade` lui-même, qui fait la vraie mise à jour : la liste
+/// annoncée est celle qu'« Mettre à jour » installera (mêmes dépôts, rien de retiré, paquets
+/// retenus exclus), pas celle d'`apt-get dist-upgrade` (revue de Revuo sur #62). Root requis ; les
+/// paquets sont téléchargés d'avance dans le cache d'apt.
+pub const SIMULATE: (&str, &[&str]) = ("unattended-upgrade", &["--dry-run", "-v"]);
 
-/// Lit la simulation d'apt ([`SIMULATE`]) : les paquets qui seraient installés ou mis à jour,
-/// « nom version », triés. Vide : système à jour.
+/// Lit la simulation ([`SIMULATE`]) : les paquets qui seraient mis à jour, triés. Vide : système
+/// à jour.
 pub fn pending_upgrades(simulation: &str) -> Vec<String> {
+    const LINE: &str = "Packages that will be upgraded:";
     let mut list: Vec<String> = simulation
         .lines()
-        .filter_map(|line| {
-            let rest = line.strip_prefix("Inst ")?;
-            let name = rest.split_whitespace().next()?;
-            let version = rest.split_once('(')?.1.split_whitespace().next()?;
-            Some(format!("{name} {version}"))
-        })
+        .filter_map(|line| line.split_once(LINE).map(|(_, names)| names))
+        .flat_map(str::split_whitespace)
+        .map(str::to_owned)
         .collect();
     list.sort();
     list.dedup();
@@ -314,9 +316,13 @@ mod tests {
         let (program, args) = Step::Upgrade.command();
         assert_eq!(program, "unattended-upgrade");
         assert!(args.is_empty());
-        let (_, sim) = SIMULATE;
+        let (sim_program, sim) = SIMULATE;
+        assert_eq!(
+            sim_program, program,
+            "même outil pour annoncer et pour installer"
+        );
         assert!(
-            sim.contains(&"-s"),
+            sim.contains(&"--dry-run"),
             "la vérification ne doit rien installer"
         );
     }
@@ -344,23 +350,16 @@ mod tests {
 
     #[test]
     fn pending_upgrades_come_from_the_simulation() {
-        let sim = "Lecture des listes de paquets...
-Les paquets suivants seront mis à jour :
-  phasma tzdata
-Inst phasma [0.6.0] (0.7.0 PHASMA:stable [amd64])
-Inst tzdata [2026a-1] (2026c-0ubuntu0.26.04 Ubuntu:26.04/resolute-updates [all])
-Inst libnouveau1 (1.2-1 Ubuntu:26.04/resolute [amd64])
-Conf phasma (0.7.0 PHASMA:stable [amd64])
-Conf tzdata (2026c-0ubuntu0.26.04 Ubuntu:26.04/resolute-updates [all])
+        // Sortie d'`unattended-upgrade --dry-run -v` (Ubuntu 26.04, LC_ALL=C), abrégée.
+        let sim = "Allowed origins are: o=Ubuntu,a=resolute, o=pop-os-release, o=PHASMA
+Initial blacklist: 
+Initial whitelist (not strict): 
+Packages that will be upgraded: tzdata phasma libssl3t64
+/usr/bin/dpkg --status-fd 9 --no-triggers --configure tzdata:all
+All upgrades installed
 ";
-        assert_eq!(
-            pending_upgrades(sim),
-            [
-                "libnouveau1 1.2-1",
-                "phasma 0.7.0",
-                "tzdata 2026c-0ubuntu0.26.04"
-            ]
-        );
-        assert!(pending_upgrades("0 mis à jour, 0 nouvellement installés").is_empty());
+        assert_eq!(pending_upgrades(sim), ["libssl3t64", "phasma", "tzdata"]);
+        assert!(pending_upgrades("No packages found that can be upgraded unattended").is_empty());
+        assert!(pending_upgrades("Packages that will be upgraded: ").is_empty());
     }
 }

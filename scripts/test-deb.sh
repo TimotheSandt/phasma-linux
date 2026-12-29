@@ -49,6 +49,9 @@ echo "OK minuteur des mises à jour, notification, thème de démarrage par déf
 # proposé rafraîchit puis simule sans rien installer, le mode auto passe par unattended-upgrade.
 conf=$(apt-config dump)
 grep -qx 'APT::Periodic::Unattended-Upgrade "0";' <<<"$conf" || ko "unattended-upgrades encore quotidien"
+# Dépôts connus seulement, et aucune option de dpkg imposée à tout apt (revue de Revuo, #62 et #63).
+grep -q '"origin=pop-os-release";' <<<"$conf" && ! grep -q 'origin=\*' <<<"$conf" || ko "dépôts suivis"
+! grep -q 'force-confold' <<<"$conf" || ko "option de dpkg imposée à tout apt"
 phasma-update --dry-run apply > "$debs/apply.txt"
 grep -qx "apt-get update -q" "$debs/apply.txt" && grep -qx "unattended-upgrade" "$debs/apply.txt" \
   || { cat "$debs/apply.txt"; ko "plan de mise à jour"; }
@@ -72,6 +75,14 @@ apres=$(pending)
 [ "$avant" -eq 0 ] || [ "$apres" -lt "$avant" ] || ko "apply n'a rien installé ($avant puis $apres)"
 [ ! -e /run/phasma/update-available ] || ko "marqueur resté après apply"
 echo "OK apply : mises à jour installées par unattended-upgrade ($avant paquet(s) en attente, $apres après)"
+# La liste annoncée est celle qu'apply installe : juste après, le mode proposé n'a plus rien à
+# signaler (avec la simulation de dist-upgrade, les paquets retenus revenaient sans fin).
+phasma-update set-mode prompt > /dev/null
+phasma-update scheduled > "$debs/propose-apres.txt" || { cat "$debs/propose-apres.txt"; ko "mode proposé"; }
+grep -qx "système à jour" "$debs/propose-apres.txt" && [ ! -e /run/phasma/update-available ] \
+  || { cat "$debs/propose-apres.txt"; ko "mises à jour encore annoncées après apply"; }
+phasma-update set-mode auto > /dev/null
+echo "OK après apply, le mode proposé n'annonce plus rien"
 
 apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC pas rendu"
