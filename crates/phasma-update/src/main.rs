@@ -131,7 +131,7 @@ impl Runner {
         })
     }
 
-    /// Mode `prompt` : crée ou retire le marqueur selon ce que la simulation d'apt a trouvé.
+    /// Mode `prompt` : crée ou retire le marqueur selon ce que la simulation a trouvé.
     fn refresh_marker(&self) -> ExitCode {
         let (program, args) = SIMULATE;
         if self.dry_run {
@@ -165,8 +165,10 @@ impl Runner {
             );
             return ExitCode::SUCCESS;
         }
-        let res =
-            std::fs::create_dir_all("/run/phasma").and_then(|()| std::fs::write(MARKER, &list));
+        // Écriture atomique : le `.path` de la notification ne doit jamais lire un fichier à moitié
+        // écrit (revue de Revuo sur #63).
+        let res = std::fs::create_dir_all("/run/phasma")
+            .and_then(|()| phasma_update::write_atomic(Path::new(MARKER), &list));
         match res {
             Ok(()) => {
                 println!("{} mise(s) à jour disponible(s) :\n{list}", pending.len());

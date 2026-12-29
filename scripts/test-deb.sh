@@ -54,6 +54,9 @@ echo "OK minuteur des mises à jour, notification, thème de démarrage par déf
 # proposé rafraîchit puis simule sans rien installer, le mode auto passe par unattended-upgrade.
 conf=$(apt-config dump)
 grep -qx 'APT::Periodic::Unattended-Upgrade "0";' <<<"$conf" || ko "unattended-upgrades encore quotidien"
+# Dépôts connus seulement, et aucune option de dpkg imposée à tout apt (revue de Revuo, #62 et #63).
+grep -q '"origin=pop-os-release";' <<<"$conf" && ! grep -q 'origin=\*' <<<"$conf" || ko "dépôts suivis"
+! grep -q 'force-confold' <<<"$conf" || ko "option de dpkg imposée à tout apt"
 phasma-update --dry-run apply > "$debs/apply.txt"
 grep -qx "apt-get update -q" "$debs/apply.txt" && grep -qx "unattended-upgrade" "$debs/apply.txt" \
   || { cat "$debs/apply.txt"; ko "plan de mise à jour"; }
@@ -77,6 +80,28 @@ apres=$(pending)
 [ "$avant" -eq 0 ] || [ "$apres" -lt "$avant" ] || ko "apply n'a rien installé ($avant puis $apres)"
 [ ! -e /run/phasma/update-available ] || ko "marqueur resté après apply"
 echo "OK apply : mises à jour installées par unattended-upgrade ($avant paquet(s) en attente, $apres après)"
+# La liste annoncée est celle qu'apply installe : juste après, le mode proposé n'a plus rien à
+# signaler (avec la simulation de dist-upgrade, les paquets retenus revenaient sans fin).
+phasma-update set-mode prompt > /dev/null
+phasma-update scheduled > "$debs/propose-apres.txt" || { cat "$debs/propose-apres.txt"; ko "mode proposé"; }
+grep -qx "système à jour" "$debs/propose-apres.txt" && [ ! -e /run/phasma/update-available ] \
+  || { cat "$debs/propose-apres.txt"; ko "mises à jour encore annoncées après apply"; }
+phasma-update set-mode auto > /dev/null
+echo "OK après apply, le mode proposé n'annonce plus rien"
+# Mise à jour (le même paquet réinstallé, revue de Revuo sur #61) : le détournement déjà en place
+# tient, et un autre thème de démarrage choisi par l'utilisateur n'est pas écrasé.
+autre=/usr/share/plymouth/themes/autre/autre.plymouth
+mkdir -p "${autre%/*}" && printf '[Plymouth Theme]\nName=autre\n' > "$autre"
+update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth "$autre" 10 \
+  > /dev/null
+update-alternatives --set default.plymouth "$autre" > /dev/null
+apt-get install -y -q --reinstall "$debs"/phasma_*_amd64.deb > "$debs/mise-a-jour.log" 2>&1 \
+  || { tail -30 "$debs/mise-a-jour.log"; ko "mise à jour (réinstallation)"; }
+[ "$(readlink /usr/bin/cosmic-files-applet)" = /usr/libexec/phasma/bureau ] || ko "bureau après mise à jour"
+[ "$(/usr/bin/cosmic-files-applet.cosmic)" = bureau-cosmic ] || ko "bureau d'origine perdu à la mise à jour"
+[ "$(readlink -f /etc/alternatives/default.plymouth)" = "$autre" ] \
+  || ko "thème choisi par l'utilisateur écrasé par la mise à jour"
+echo "OK mise à jour : détournement gardé, thème de démarrage de l'utilisateur respecté"
 
 apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC pas rendu"
@@ -84,6 +109,12 @@ apt-get remove -y -q phasma > /dev/null 2>&1 || ko "désinstallation"
 [ "$(readlink -f /etc/alternatives/default.plymouth)" != /usr/share/plymouth/themes/phasma/phasma.plymouth ] \
   || ko "thème de démarrage resté"
 echo "OK désinstallation : bureau de COSMIC rendu, minuteur et thème retirés"
+
+apt-get purge -y -q phasma > /dev/null 2>&1 || ko "purge"
+[ ! -e /usr/share/plymouth/themes/phasma ] && [ ! -e /var/lib/phasma ] || ko "fichiers restés après la purge"
+! dpkg-divert --list | grep -q cosmic-files-applet || ko "détournement resté après la purge"
+[ "$(/usr/bin/cosmic-files-applet)" = bureau-cosmic ] || ko "bureau de COSMIC après la purge"
+echo "OK purge : thème, état et détournement retirés"
 
 # phasma-sans-flatpak (LNX-102) : tient lieu de flatpak pour qui en dépend et le retire.
 if ls "$debs"/phasma-sans-flatpak_*_all.deb > /dev/null 2>&1; then
