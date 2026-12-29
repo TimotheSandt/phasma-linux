@@ -200,6 +200,17 @@ assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], p
 PY
 echo "OK « Retirer la page » : la page vide est retirée"
 echo "792 607" >&3; sleep 0.3; echo "clic" >&3; sleep 1   # « Terminé »
+# Une sélection ne survit pas à un changement de page (revue de Revuo sur #59) : Témoin b
+# sélectionné sur la page 2, molette vers la page 1 (où il est aussi), Suppr ne retire rien.
+echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5
+echo "640 500" >&3; echo "molette -1" >&3; sleep 1; wtype -k Delete; sleep 1
+python3 - "$pages_file" <<'PY' || { echo "KO sélection gardée après un changement de page"; cat "$pages_file"; exit 1; }
+import sys, tomllib
+pages = tomllib.load(open(sys.argv[1], "rb"))["page"]
+assert [p["apps"] for p in pages] == [["temoin-b"], ["temoin-b", "temoin-a"]], pages
+PY
+echo "OK sélection effacée au changement de page : Suppr ne retire rien"
+echo "640 500" >&3; echo "molette 1" >&3; sleep 1
 # Suppr retire l'app sélectionnée (le clavier va à l'accueil quand on le clique). Page montrée :
 # la 2, qui a pris la place de la page vide retirée.
 echo "82 118" >&3; sleep 0.3; echo "clic" >&3; sleep 0.5; wtype -k Delete; sleep 1
