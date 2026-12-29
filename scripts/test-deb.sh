@@ -57,8 +57,14 @@ grep -qx 'APT::Periodic::Unattended-Upgrade "0";' <<<"$conf" || ko "unattended-u
 # Dépôts connus seulement, et aucune option de dpkg imposée à tout apt (revue de Revuo, #62 et #63).
 grep -q '"origin=pop-os-release";' <<<"$conf" && ! grep -q 'origin=\*' <<<"$conf" || ko "dépôts suivis"
 ! grep -q 'force-confold' <<<"$conf" || ko "option de dpkg imposée à tout apt"
+# Mise à jour demandée : aussi sur batterie et connexion limitée (revue de Revuo sur #62).
+demande=$(APT_CONFIG=/usr/share/phasma/mise-a-jour-demandee.conf apt-config dump)
+grep -qx 'Unattended-Upgrade::OnlyOnACPower "false";' <<<"$demande" \
+  && grep -qx 'Unattended-Upgrade::Skip-Updates-On-Metered-Connections "false";' <<<"$demande" \
+  || ko "réglages de la mise à jour demandée"
 phasma-update --dry-run apply > "$debs/apply.txt"
-grep -qx "apt-get update -q" "$debs/apply.txt" && grep -qx "unattended-upgrade" "$debs/apply.txt" \
+grep -qx "apt-get update -q" "$debs/apply.txt" \
+  && grep -qx "env APT_CONFIG=/usr/share/phasma/mise-a-jour-demandee.conf unattended-upgrade" "$debs/apply.txt" \
   || { cat "$debs/apply.txt"; ko "plan de mise à jour"; }
 phasma-update set-mode prompt > /dev/null
 before=$(dpkg-query -W --showformat='${Package} ${Version}\n' | md5sum)
