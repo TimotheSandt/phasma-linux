@@ -272,8 +272,6 @@ fn load_contours(
 /// épais ; à un pixel, il en faut plus pour qu'ils se voient).
 const CONTOUR_STRENGTH: f32 = 0.8;
 
-/// Flux « inactif / de retour » du compositeur, pour `minutes` sans activité. `&u16` : imposé
-/// par `Subscription::run_with`.
 /// Session live de l'ISO (lue une fois dans `/proc/cmdline`) : pas de veille, elle recouvrait
 /// l'installateur (G-28).
 pub(super) fn live_session() -> bool {
@@ -283,6 +281,8 @@ pub(super) fn live_session() -> bool {
     })
 }
 
+/// Flux « inactif / de retour » du compositeur, pour `minutes` sans activité. `&u16` : imposé
+/// par `Subscription::run_with`.
 pub(super) fn idle_events(
     minutes: &u16,
 ) -> impl cosmic::iced::futures::Stream<Item = Message> + use<> {
