@@ -74,9 +74,43 @@ pub fn idle_timeout_ms(minutes: u16) -> u32 {
     u32::from(minutes) * 60_000
 }
 
+/// Session live d'une ISO : la ligne de commande du noyau contient `rd.live.image` (dracut, ISO de
+/// Pop!_OS 26.04) ou `boot=casper` (ISO Ubuntu). Pas de veille dans la session live : elle
+/// recouvrait l'installateur pendant la copie (G-28).
+pub fn live_session(cmdline: &str) -> bool {
+    cmdline
+        .split_whitespace()
+        .any(|w| w == "rd.live.image" || w == "boot=casper")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_session_is_casper_boot() {
+        // Ligne de la session live de l'ISO PHASMA (`boot/grub/grub.cfg` de l'ISO, Pop!_OS 26.04).
+        assert!(live_session(
+            "/casper_pop-os_26.04_amd64_generic_debug_236/vmlinuz.efi \
+             root=live:CDLABEL=Pop_OS_26.04_amd64 rd.live.image \
+             rd.live.dir=/casper_pop-os_26.04_amd64_generic_debug_236 \
+             rd.live.squashimg=filesystem.squashfs rd.live.overlay rd.live.debug=1 \
+             hostname=pop-os username=pop-os noprompt quiet splash ---\n"
+        ));
+        // ISO Ubuntu (casper).
+        assert!(live_session(
+            "BOOT_IMAGE=/casper/vmlinuz boot=casper quiet splash ---"
+        ));
+        // Système installé : pas de casper.
+        assert!(!live_session(
+            "initrd=\\EFI\\Pop_OS-1234\\initrd.img root=UUID=abcd ro quiet loglevel=0 splash"
+        ));
+        // Un mot qui contient seulement « casper » ne compte pas.
+        assert!(!live_session(
+            "root=/dev/vda2 note=boot=casperx rd.live.imagex"
+        ));
+        assert!(!live_session(""));
+    }
 
     #[test]
     fn each_screen_keeps_its_own_first_pointer() {

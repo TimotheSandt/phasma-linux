@@ -272,6 +272,15 @@ fn load_contours(
 /// épais ; à un pixel, il en faut plus pour qu'ils se voient).
 const CONTOUR_STRENGTH: f32 = 0.8;
 
+/// Session live de l'ISO (lue une fois dans `/proc/cmdline`) : pas de veille, elle recouvrait
+/// l'installateur (G-28).
+pub(super) fn live_session() -> bool {
+    static LIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LIVE.get_or_init(|| {
+        std::fs::read_to_string("/proc/cmdline").is_ok_and(|c| phasma_core::sleep::live_session(&c))
+    })
+}
+
 /// Flux « inactif / de retour » du compositeur, pour `minutes` sans activité. `&u16` : imposé
 /// par `Subscription::run_with`.
 pub(super) fn idle_events(

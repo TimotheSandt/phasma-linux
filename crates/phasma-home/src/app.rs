@@ -952,7 +952,9 @@ impl cosmic::Application for HomeApp {
                 _ => None,
             }));
         }
-        if let Some(minutes) = self.look.sleep_after {
+        if let Some(minutes) = self.look.sleep_after
+            && !sleep::live_session()
+        {
             subs.push(Subscription::run_with(minutes, sleep::idle_events));
         }
         if self.sleep.is_some() {
